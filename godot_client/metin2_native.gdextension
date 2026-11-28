@@ -1,0 +1,14 @@
+[configuration]
+
+entry_symbol = "metin2_native_init"
+compatibility_minimum = "4.2"
+reloadable = false
+
+[libraries]
+
+macos.debug = "res://bin/libmetin2_native.macos.dylib"
+macos.release = "res://bin/libmetin2_native.macos.dylib"
+linux.debug.x86_64 = "res://bin/libmetin2_native.linux.x86_64.so"
+linux.release.x86_64 = "res://bin/libmetin2_native.linux.x86_64.so"
+windows.debug.x86_64 = "res://bin/metin2_native.windows.x86_64.dll"
+windows.release.x86_64 = "res://bin/metin2_native.windows.x86_64.dll"
