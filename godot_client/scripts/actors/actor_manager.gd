@@ -977,8 +977,12 @@ func _perform_main_melee_attack(main_a: ActorInstance, explicit_target: ActorIns
 	if effect_manager != null:
 		effect_manager.spawn_weapon_slash(main_a.global_position, main_a.target_yaw, used_combo, used_combo == 4)
 
-	var victim_vid: int = victim.vid if victim != null else 0
-	NetClient.send_attack(used_combo, victim_vid)
+	# CG_ATTACK's type byte is the skill vnum; 0 is a plain melee hit. The server reads any
+	# non-zero value as a skill cast (legacy CInputMain::Attack, input_main.cpp:1931) and drops
+	# it unless that skill is usable, so the combo step must never go here. The original client
+	# sends SendAttackPacket(0, victim) from OnHit, and only when a victim was struck.
+	if victim != null:
+		NetClient.send_attack(0, victim.vid)
 
 func _clear_pending_skill() -> void:
 	_pending_skill_vnum = 0
