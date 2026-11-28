@@ -45,6 +45,10 @@ pub const HEADER_CG_PONG: CgHeader = CgHeader(0xfe);
 pub const HEADER_CG_TIME_SYNC: CgHeader = CgHeader(0xfc);
 
 /// `HEADER_CG_KEY_AGREEMENT` from the legacy client protocol tables.
+///
+/// Dead for the Reference client (`_IMPROVED_PACKET_ENCRYPTION_` is never defined). The same
+/// byte opens the Godot client's PM2V1 hello (ADR-0010), which `crate::modern_aead` decodes
+/// outside this table.
 pub const HEADER_CG_KEY_AGREEMENT: CgHeader = CgHeader(0xfb);
 
 /// `HEADER_CG_LOGIN` from the legacy client protocol tables.

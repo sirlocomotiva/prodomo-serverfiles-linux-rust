@@ -39,6 +39,12 @@ clap = { version = "4", features = ["derive"] }
 tempfile = "3"
 rustix = { version = "1", features = ["process"] }
 md-5 = "0.10"
+# PM2V1 (ADR-0010, owner 2026-11-28): audited X25519, ChaCha20-Poly1305 and SHA-256 in place of
+# hand-written ones, and the OS generator for the ephemeral key.
+x25519-dalek = { version = "2", features = ["static_secrets"] }
+chacha20poly1305 = { version = "0.10", default-features = false }
+sha2 = "0.10"
+getrandom = "0.2"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

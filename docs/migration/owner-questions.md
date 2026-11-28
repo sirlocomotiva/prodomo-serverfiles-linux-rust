@@ -56,6 +56,13 @@ owner answers.
     12, 15, 16, 18 to 20, 25) and about the owner's data or plans (4, 5, 7 to 10, 27, 70, 72,
     74). A Rewrite-side difference is not an improvement; it is matched to legacy or argued as a
     Divergence.
+- **2026-11-28, in chat: the Godot client is a port of the Reference client (ADR-0009,
+  ADR-0010).** It is to look and behave exactly as the original; its UI logic is ported by
+  hand to GDScript; the Reference client's source is frozen under `client/`; it ships on macOS
+  only; PM2V1 is its default transport. This replaces the 2026-11-15 line "The client is not in
+  this repository". PM2V1's cryptography moves to audited libraries (`x25519-dalek` and
+  `chacha20poly1305` on the server, a vetted library in the client's native code); the online
+  `cargo fetch` this needs is approved.
 
 ## Open
 

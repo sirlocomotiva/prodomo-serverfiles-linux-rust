@@ -156,6 +156,22 @@ impl HandshakeState {
         moved
     }
 
+    /// Complete the handshake via the in-band `PM2V1` modern transport upgrade.
+    ///
+    /// Advances directly to `Auth` or `Login` according to `server_kind` and clears
+    /// the pending handshake flag.
+    #[must_use]
+    pub const fn complete_modern(self, now: u32) -> Self {
+        let mut moved = self;
+        moved.phase = match self.server_kind {
+            HandshakeServerKind::Auth => HandshakePhase::Auth,
+            HandshakeServerKind::Game => HandshakePhase::Login,
+        };
+        moved.handshake_sent_time = now;
+        moved.handshaking = false;
+        moved
+    }
+
     /// Return the caller-provided expected token.
     #[must_use]
     pub const fn expected_token(self) -> u32 {

@@ -25,3 +25,9 @@ protocol, the process layout, and the configuration are ours to redesign.
   independent witness of a record width. Every game-to-client record the Rewrite sends is
   probe-measured before the play test opens; a receipt that says no width was measured is debt,
   not a closed gate.
+- **2026-11-28 (owner).** The Godot client is now in this repository and is a port of the
+  Reference client (ADR-0009). The Reference client's source is frozen under `client/` as the
+  Godot client's reference. This replaces the 2026-11-15 amendment's "is not in this repository
+  and will not be" and "no part of this contract". The Reference client remains the server's
+  play-test client. PM2V1 adds a second framing on the same ports (ADR-0010); the records are
+  unchanged.

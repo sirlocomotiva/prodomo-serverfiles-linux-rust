@@ -13,7 +13,7 @@ Read these before changing anything:
 | document | what it is for |
 |---|---|
 | `CONTEXT.md` | The glossary. Use its terms (Parity, Quirk, Defect, Divergence, Channel, Shared Channel, Warp, Pulse, Transfer, Operator, and the rest) and avoid the synonyms it lists. |
-| `docs/adr/` | The eight architecture decisions and their dated amendments. Do not work against one without a new ADR that supersedes it. |
+| `docs/adr/` | The ten architecture decisions and their dated amendments. Do not work against one without a new ADR that supersedes it. |
 | `docs/STATUS.md` | Where the Rewrite stands, the next steps in order, what waits on the owner, and the Divergence and Defect registers. It is not a changelog: a ledger section updates its numbers, its next steps and its registers, and never adds a per-section paragraph. `docs/STATUS_HISTORY.md` holds what it narrated until ledger 678. |
 | `legacy/README.md` | What the owner's deployment snapshot contains and what was removed. |
 | `docs/PROTOCOL_NOTES.md` | Per-record findings for the client wire codecs, legacy defects, and the verification lessons behind the rules below. A `client/...` path or a GG note in it is history; the sections about the retired DB-peer protocol and the old module lists are in `docs/PROTOCOL_NOTES_HISTORY.md`, which is never updated. |
@@ -65,6 +65,17 @@ hold the reasoning. Do not reopen them without the owner.
   Odd but deliberate behaviour is a Quirk and stays. A difference the Rewrite's own design
   causes is not an improvement: match legacy or argue the Divergence. A fix that changes
   numbers every player meets is also listed for the owner, and the work does not wait.
+- **ADR-0009: the Godot client is a port of the Reference client** (2026-11-28). The Reference
+  client's C++ source and Python UI are frozen under `client/` and never modified. `godot_client/`
+  ports it layer for layer under the original's names: the engine, the Python modules the C++
+  exports (`godot_client/modules/`), and the `root/*.py` UI (`godot_client/ui/`). The original
+  `uiscript` layouts are read, not ported by hand. A Client Parity row is proven by a headless
+  Godot test that plays through the client, not one that writes records by hand. ADR-0008
+  applies to the client too. macOS only.
+- **ADR-0010: PM2V1 is the Godot client's default transport** (2026-11-28). The Rewrite accepts
+  PM2V1 and legacy TEA on the same ports; the records inside are the Reference client's. The
+  server side lands as its own section with RFC test vectors and no `#[allow]` before the Godot
+  client depends on it.
 
 Further owner decisions, recorded in `CONTEXT.md` and `docs/STATUS.md`:
 
@@ -115,6 +126,14 @@ panic. Tests may run in parallel against one server, all with the same `DATABASE
 run, `SELECT datname FROM pg_database WHERE datname ~ '^prodomo_(test|proc|async)_'` should
 return nothing ("TEST HYGIENE").
 
+On a macOS machine with no Rust toolchain installed, the Rust gates run in the image the
+`Dockerfile` builds from (`rust:1.100.0-bookworm`) with the workspace mounted at `/src` and the
+cargo registry, `target/` and `/usr/local/rustup` in named volumes, so that a run after the
+first is offline. Give `tools/gates.sh` an output folder on the container's own disk (for
+example `/var/tmp/gates`) and copy it to `.tmp/` afterwards: the tests' temporary folder is
+inside it, and the macOS mount refuses `mkfifo`, which fails the four `operator_console`
+pipe tests (ledger 747). Godot runs on the host there, so `tools/godot_gates.sh` runs there too.
+
 The i686 cross compiler used by the width probe (`i686-linux-gnu-g++-12`) is not installed on every
 machine. Check before relying on it, and say so in the receipt when a width could not be measured.
 The same goes for `rustfmt` and Clippy, which `rust-toolchain.toml` asks rustup to install: when
@@ -156,6 +175,8 @@ Outside the crates:
 | `tools/mutate.py` | The mutation sweep driver; its header says how to run it on a copy of the tree. |
 | `docker-compose.yml`, `Dockerfile`, `config/prodomo.toml.example` | The play-test kit and the commented configuration. |
 | `legacy/`, `server/` | The owner's deployment snapshot and the frozen legacy source ("LEGACY REFERENCE"). |
+| `client/` | The frozen Reference client source: C++ under `source/`, the Python UI under `root/` and `locale/` (`client/README.md`). Never modified, built or run. |
+| `godot_client/` | The Godot client (ADR-0009). Its converted assets (`assets/`, 8.9 GB), `.godot/`, `bin/` and `native/build/` are ignored; `convert_assets.sh` rebuilds the assets from the packs named by `METIN2_PACK_DIR`. |
 
 ## BUILD AND TEST
 
@@ -188,6 +209,12 @@ receipt in the ledger whenever the test counts change.
 `tools/gates.sh <output-dir>` runs all six, the tests both without and with `DATABASE_URL`, and
 writes `summary.txt` with every failed test by name, everything the tests left behind, and the
 number of `#[allow]` attributes, which may not rise; a ledger receipt is that summary.
+
+It first runs `tools/godot_gates.sh`, the Godot client's gates: every project script compiles
+(`godot_client/tests/check_scripts.gd`), the headless tests pass, and the runs leave no file in
+`godot_client/` behind. `Godot --headless --editor --quit` is not a parse check: the editor
+says nothing about a script no scene references. Where no Godot binary is found the Godot gates
+are reported as not run, and the receipt says so.
 
 ## TEST HYGIENE
 
@@ -292,9 +319,11 @@ Key every coverage metric on the **wire byte**, never on an identifier name.
   measure game-to-client coverage. Bytes 100, 102 and 133 are outside the table by design:
   the mark downloader decodes them on its own path (`crates/protocol/src/gc_mark.rs`), so they are
   implemented but never rows.
-- The Reference client source is no longer in the repository (ADR-0001). `server/server/game/packet.h`
-  and the server's send sites are the reference for record widths; the owner calibrates them against
-  the Reference client in the play test.
+- `server/server/game/packet.h` and the server's send sites are the reference for record widths;
+  the owner calibrates them against the Reference client in the play test. The Reference client's
+  source is in `client/source/` since 2026-11-28 (ADR-0009): its `PythonNetworkStream*.cpp` and
+  `Packet.h` are a second witness for a width, and a disagreement with the server's `packet.h` is
+  a finding for `docs/PROTOCOL_NOTES.md`.
 - `crates/protocol/src/cg_inventory.rs` and `gc_inventory.rs` are the machine-readable tables. Each row's
   implemented flag is tested, so update the flag in the same change as the codec.
 - Nine GC bytes are decoded by the client but never sent by the checked-in server: 6, 15, 18, 72,
@@ -467,9 +496,14 @@ These transport-free reducers live in `prodomo`.
 - `legacy/gamedata/`: protos, maps, quests, locale strings, and drop and shop tables.
 - `legacy/sql/`: the legacy schema, for reference only, and the Game data table rows to import.
 - `server/extern/`: bundled dependencies. Preserve them.
+- `client/source/`: the Reference client's C++ engine (`EterLib`, `GameLib`, `EffectLib`, ...) and
+  `UserInterface/` (the network phases in `PythonNetworkStream*.cpp`, and the Python modules in
+  `Python*Module.cpp`). The Godot client's reference.
+- `client/root/`, `client/root/uiscript/`, `client/locale/common/ui/`: the Reference client's
+  Python UI logic and window layouts.
 
-Do not build or run the legacy server. The owner's play test against the Reference client is the
-final check.
+Do not build or run the legacy server or the Reference client. The owner's play test against the
+Reference client is the final check.
 
 ## LEGACY BEHAVIOURS TO KEEP
 

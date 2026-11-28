@@ -50,6 +50,10 @@ use protocol::cg_wire::{
     resolve_client_frame_size, ClientFrame, ClientFrameError, ClientFrameSize,
     DEFAULT_MAX_CLIENT_FRAME_SIZE,
 };
+use protocol::modern_aead::{
+    x25519_diffie_hellman, x25519_generate_secret, x25519_public_key, ModernAeadError,
+    Pm2v1Channel, Pm2v1Hello, Pm2v1Keys, PM2V1_HEADER, PM2V1_HELLO_WIRE_SIZE,
+};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use crate::client_session::ClientPhase;
@@ -243,6 +247,8 @@ pub enum LiveError {
         /// The concrete cipher failure that refused it.
         source: DescriptorCryptoError,
     },
+    /// Modern `PM2V1` authenticated transport negotiation or frame verification failed.
+    ModernAead(ModernAeadError),
 }
 
 impl fmt::Display for LiveError {
@@ -260,6 +266,7 @@ impl fmt::Display for LiveError {
                 formatter,
                 "the {requested:?} input boundary was refused: {source}"
             ),
+            Self::ModernAead(error) => write!(formatter, "PM2V1 AEAD transport failed: {error}"),
         }
     }
 }
@@ -273,6 +280,7 @@ impl Error for LiveError {
             Self::Io(error) => Some(error),
             Self::Phase(error) => Some(error),
             Self::PhaseClosed => None,
+            Self::ModernAead(error) => Some(error),
         }
     }
 }
@@ -292,6 +300,12 @@ impl From<ClientFrameError> for LiveError {
 impl From<io::Error> for LiveError {
     fn from(error: io::Error) -> Self {
         Self::Io(error)
+    }
+}
+
+impl From<ModernAeadError> for LiveError {
+    fn from(error: ModernAeadError) -> Self {
+        Self::ModernAead(error)
     }
 }
 
@@ -396,6 +410,7 @@ pub const fn phase_max_frame_size(phase: ClientPhase, mark_session: bool) -> usi
 pub struct LiveClientSession<S> {
     stream: S,
     crypto: DescriptorCrypto,
+    modern: Option<Pm2v1Channel>,
     decoder: VariableClientFrameDecoder,
     lifecycle: ClientLifecycle,
     mark_session: bool,
@@ -406,6 +421,12 @@ impl<S> LiveClientSession<S> {
     #[must_use]
     pub const fn cipher_mode(&self) -> DescriptorCryptoMode {
         self.crypto.mode()
+    }
+
+    /// Return whether this descriptor has upgraded to the `PM2V1` AEAD framed transport.
+    #[must_use]
+    pub const fn is_modern_aead(&self) -> bool {
+        self.modern.is_some()
     }
 }
 
@@ -461,12 +482,12 @@ where
         Ok(Self {
             stream,
             crypto,
+            modern: None,
             decoder: VariableClientFrameDecoder::with_max_frame_size(max_frame),
             lifecycle,
             mark_session: false,
         })
     }
-
     /// Borrow the transport-free lifecycle state.
     #[must_use]
     pub const fn lifecycle(&self) -> &ClientLifecycle {
@@ -482,15 +503,22 @@ where
     /// Return the plaintext bytes still buffered by the frame decoder.
     #[must_use]
     pub fn buffered(&self) -> usize {
-        self.decoder.buffered_len()
+        if let Some(modern) = &self.modern {
+            modern.buffered_len()
+        } else {
+            self.decoder.buffered_len()
+        }
     }
 
-    /// Borrow the plaintext bytes still buffered by the frame decoder.
+    /// Borrow the plaintext or ciphertext bytes still buffered by the session.
     #[must_use]
     pub fn buffered_bytes(&self) -> &[u8] {
-        self.decoder.buffered_bytes()
+        if let Some(modern) = &self.modern {
+            modern.buffered_bytes()
+        } else {
+            self.decoder.buffered_bytes()
+        }
     }
-
     /// Recover the owned stream.
     #[must_use]
     pub fn into_inner(self) -> S {
@@ -539,14 +567,13 @@ where
         // Then perform exactly one read and decode again.
         if self.read_input().await? == 0 {
             return Ok(LiveStep::PeerClosed {
-                leftover: self.decoder.buffered_len(),
+                leftover: self.buffered(),
             });
         }
         Ok(self.next_buffered(now).await?.unwrap_or(LiveStep::Pending {
-            buffered: self.decoder.buffered_len(),
+            buffered: self.buffered(),
         }))
     }
-
     /// Handle the first complete frame already buffered, without reading the socket.
     ///
     /// Returns `None` when no complete frame is buffered.
@@ -557,6 +584,32 @@ where
     pub async fn next_buffered(&mut self, now: u32) -> Result<Option<LiveStep>, LiveError> {
         if self.lifecycle.phase() == ClientPhase::Close {
             return Err(LiveError::PhaseClosed);
+        }
+        if let Some(modern) = &mut self.modern {
+            let cap = phase_max_frame_size(self.lifecycle.phase(), self.mark_session);
+            return match modern.try_open_frame(cap)? {
+                Some(pt) => {
+                    let frame = ClientFrame {
+                        header: pt[0],
+                        payload: pt[1..].to_vec(),
+                    };
+                    Ok(Some(self.handle_frame(frame, now).await))
+                }
+                None => Ok(None),
+            };
+        }
+        // In-band PM2V1 upgrade detection during plaintext PHASE_HANDSHAKE (before decoder cap).
+        if self.lifecycle.phase() == ClientPhase::Handshake
+            && self.decoder.buffered_len() == 0
+            && self.crypto.input().first() == Some(&PM2V1_HEADER)
+        {
+            if self.crypto.input_len() < PM2V1_HELLO_WIRE_SIZE {
+                return Ok(None);
+            }
+            let mut hello_raw = [0_u8; PM2V1_HELLO_WIRE_SIZE];
+            hello_raw.copy_from_slice(&self.crypto.input()[..PM2V1_HELLO_WIRE_SIZE]);
+            self.crypto.consume_input(PM2V1_HELLO_WIRE_SIZE)?;
+            return Ok(Some(self.handle_modern_upgrade(&hello_raw, now).await));
         }
         self.drain_cipher_into_decoder()?;
         if matches!(
@@ -592,11 +645,14 @@ where
         let mut chunk = [0_u8; READ_CHUNK_SIZE];
         let bytes_read = self.stream.read(&mut chunk).await?;
         if bytes_read > 0 {
-            self.crypto.feed_input(&chunk[..bytes_read])?;
+            if let Some(modern) = &mut self.modern {
+                modern.feed_ciphertext(&chunk[..bytes_read])?;
+            } else {
+                self.crypto.feed_input(&chunk[..bytes_read])?;
+            }
         }
         Ok(bytes_read)
     }
-
     /// Run one `ping_event` and write its records.
     ///
     /// When the client never answered the previous ping, the descriptor closes and nothing is
@@ -624,11 +680,14 @@ where
         if self.lifecycle.phase() == ClientPhase::Close {
             return Err(LiveError::PhaseClosed);
         }
-        let wire = self.crypto.encrypt_output(record)?;
+        let wire = if let Some(modern) = &mut self.modern {
+            modern.seal_frame(record)?
+        } else {
+            self.crypto.encrypt_output(record)?
+        };
         self.stream.write_all(&wire).await?;
         Ok(wire)
     }
-
     /// Move decrypted plaintext from the cipher into the frame decoder.
     ///
     /// The cipher owns the input buffer because it is what enforces the TEA
@@ -725,7 +784,11 @@ where
         for effect in &reduction.effects {
             let bytes = encode_lifecycle_effect(effect);
             if !bytes.is_empty() {
-                let wire = self.crypto.encrypt_output(&bytes)?;
+                let wire = if let Some(modern) = &mut self.modern {
+                    modern.seal_frame(&bytes)?
+                } else {
+                    self.crypto.encrypt_output(&bytes)?
+                };
                 self.stream.write_all(&wire).await?;
                 written.push(wire);
             }
@@ -733,7 +796,6 @@ where
                 self.install_boundary(*input_boundary)?;
             }
         }
-
         // Commit only after every record is on the wire, so a failed write
         // cannot leave the reducer ahead of the socket.
         self.lifecycle = reduction.state;
@@ -746,6 +808,10 @@ where
 
     /// Apply the input boundary a `SetPhase` effect selected.
     fn install_boundary(&mut self, boundary: LifecycleInputBoundary) -> Result<(), LiveError> {
+        if self.modern.is_some() {
+            // PM2V1 forward-secret AEAD supersedes the legacy XTEA boundary.
+            return Ok(());
+        }
         // `SetPhase` enables TEA with the default pair; `SetSecurityKey` later
         // replaces it through `install_client_keys`. A TEA boundary that is
         // already active, with either pair, is left as it is.
@@ -840,8 +906,96 @@ where
         &mut self,
         client_key: protocol::tea::TeaKey,
     ) -> Result<(), LiveError> {
+        if self.modern.is_some() {
+            return Ok(());
+        }
         self.crypto.install_legacy_key(client_key)?;
         Ok(())
+    }
+
+    /// Handle a 42-byte `PM2V1` client hello during `PHASE_HANDSHAKE` and switch the
+    /// descriptor into authenticated ChaCha20-Poly1305 framed mode.
+    async fn handle_modern_upgrade(
+        &mut self,
+        hello_raw: &[u8; PM2V1_HELLO_WIRE_SIZE],
+        now: u32,
+    ) -> LiveStep {
+        let client_hello = match Pm2v1Hello::decode(hello_raw) {
+            Ok(h) => h,
+            Err(err) => return LiveStep::Failed(LiveError::ModernAead(err)),
+        };
+        let expected_token = self.lifecycle.handshake().expected_token();
+        if client_hello.token_or_time != expected_token {
+            return LiveStep::Failed(LiveError::ModernAead(ModernAeadError::TokenMismatch {
+                expected: expected_token,
+                actual: client_hello.token_or_time,
+            }));
+        }
+        let server_secret = match x25519_generate_secret() {
+            Ok(secret) => secret,
+            Err(err) => return LiveStep::Failed(LiveError::ModernAead(err)),
+        };
+        let server_pub = x25519_public_key(&server_secret);
+        let shared = match x25519_diffie_hellman(&server_secret, &client_hello.public_key) {
+            Ok(s) => s,
+            Err(err) => return LiveStep::Failed(LiveError::ModernAead(err)),
+        };
+        let keys = match Pm2v1Keys::derive(
+            expected_token,
+            &shared,
+            &client_hello.public_key,
+            &server_pub,
+        ) {
+            Ok(k) => k,
+            Err(err) => return LiveStep::Failed(LiveError::ModernAead(err)),
+        };
+        let server_hello = Pm2v1Hello {
+            token_or_time: now,
+            public_key: server_pub,
+        }
+        .encode();
+        if let Err(err) = self.stream.write_all(&server_hello).await {
+            return LiveStep::Failed(LiveError::Io(err));
+        }
+
+        let mut channel = Pm2v1Channel::server(keys);
+        // Preserve any coalesced AEAD ciphertext the client already pipelined after its hello.
+        let trailing = self.crypto.input().to_vec();
+        if !trailing.is_empty() {
+            if let Err(err) = self.crypto.consume_input(trailing.len()) {
+                return LiveStep::Failed(LiveError::Crypto(err));
+            }
+            if let Err(err) = channel.feed_ciphertext(&trailing) {
+                return LiveStep::Failed(LiveError::ModernAead(err));
+            }
+        }
+        self.modern = Some(channel);
+
+        let reduction = match self.lifecycle.on_modern_upgrade(now) {
+            Ok(r) => r,
+            Err(err) => return LiveStep::Failed(LiveError::Phase(err)),
+        };
+        match self.apply(reduction).await {
+            Ok(mut written) => {
+                let mut all_written = Vec::with_capacity(1 + written.len());
+                all_written.push(server_hello.to_vec());
+                all_written.append(&mut written);
+                let phase = self.lifecycle.phase();
+                tracing::info!(
+                    ?phase,
+                    "Upgraded client transport to PM2V1 (X25519 + ChaCha20-Poly1305 AEAD)"
+                );
+                LiveStep::Handled(LiveOutcome::Handshake {
+                    frame: ClientFrame {
+                        header: PM2V1_HEADER,
+                        payload: hello_raw[1..].to_vec(),
+                    },
+                    written: all_written,
+                    phase,
+                })
+            }
+            Err(err) => LiveStep::Failed(err),
+        }
     }
 }
 
@@ -1339,5 +1493,147 @@ mod tests {
         let (mut mark, _peer) = session();
         mark.mark_login().await.unwrap();
         assert_eq!(mark.decoder.max_frame_size(), DEFAULT_MAX_CLIENT_FRAME_SIZE);
+    }
+
+    /// A client hello with `edit` applied, sent on a fresh session; the step it produced and
+    /// whether the server wrote anything back.
+    async fn pm2v1_hello_step(edit: impl FnOnce(&mut [u8; PM2V1_HELLO_WIRE_SIZE])) -> LiveStep {
+        let (mut session, mut peer) = session();
+        let mut hello = Pm2v1Hello {
+            token_or_time: TOKEN,
+            public_key: x25519_public_key(&[0x42; 32]),
+        }
+        .encode();
+        edit(&mut hello);
+        peer.write_all(&hello).await.unwrap();
+        let step = session.step(NOW).await.unwrap();
+        assert!(!session.is_modern_aead(), "upgraded on a refused hello");
+        drop(session);
+        let mut answer = Vec::new();
+        peer.read_to_end(&mut answer).await.unwrap();
+        assert_eq!(answer, [] as [u8; 0], "the server answered a refused hello");
+        step
+    }
+
+    #[tokio::test]
+    async fn a_pm2v1_hello_with_a_wrong_field_is_refused_unanswered() {
+        // Positive control: the unedited hello upgrades (the test below reads its answer).
+        for at in 1..6 {
+            let step = pm2v1_hello_step(|hello| hello[at] ^= 0x01).await;
+            assert!(
+                matches!(
+                    step,
+                    LiveStep::Failed(LiveError::ModernAead(ModernAeadError::InvalidHello))
+                ),
+                "byte {at}: {step:?}"
+            );
+        }
+        let step = pm2v1_hello_step(|hello| hello[6] ^= 0x01).await;
+        assert!(
+            matches!(
+                step,
+                LiveStep::Failed(LiveError::ModernAead(ModernAeadError::TokenMismatch {
+                    expected: TOKEN,
+                    ..
+                }))
+            ),
+            "{step:?}"
+        );
+        let step = pm2v1_hello_step(|hello| hello[10..].fill(0)).await;
+        assert!(
+            matches!(
+                step,
+                LiveStep::Failed(LiveError::ModernAead(ModernAeadError::LowOrderPublicKey))
+            ),
+            "{step:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_tampered_pm2v1_frame_stops_the_session() {
+        let (mut session, mut peer) = session();
+        let client_secret = [0x42_u8; 32];
+        let client_pub = x25519_public_key(&client_secret);
+        let hello = Pm2v1Hello {
+            token_or_time: TOKEN,
+            public_key: client_pub,
+        };
+        peer.write_all(&hello.encode()).await.unwrap();
+        session.step(NOW).await.unwrap();
+        let mut server_hello = [0_u8; PM2V1_HELLO_WIRE_SIZE];
+        peer.read_exact(&mut server_hello).await.unwrap();
+        let server_pub = Pm2v1Hello::decode(&server_hello).unwrap().public_key;
+        let shared = x25519_diffie_hellman(&client_secret, &server_pub).unwrap();
+        let keys = Pm2v1Keys::derive(TOKEN, &shared, &client_pub, &server_pub).unwrap();
+        let mut client = Pm2v1Channel::client(keys);
+
+        let mut pong = client.seal_frame(&[HEADER_CG_PONG.value()]).unwrap();
+        let last = pong.len() - 1;
+        pong[last] ^= 0x01;
+        peer.write_all(&pong).await.unwrap();
+        let step = session.step(NOW).await;
+        assert!(
+            matches!(
+                step,
+                Err(LiveError::ModernAead(ModernAeadError::AuthenticationFailed))
+            ),
+            "{step:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn pm2v1_upgrade_negotiates_x25519_aead_and_frames_records_cleanly() {
+        let (mut session, mut peer) = session();
+        let client_secret = [0x42_u8; 32];
+        let client_pub = x25519_public_key(&client_secret);
+        let client_hello = Pm2v1Hello {
+            token_or_time: TOKEN,
+            public_key: client_pub,
+        }
+        .encode();
+        peer.write_all(&client_hello).await.unwrap();
+
+        let step = session.step(NOW).await.unwrap();
+        assert!(
+            matches!(
+                step,
+                LiveStep::Handled(LiveOutcome::Handshake {
+                    phase: ClientPhase::Login,
+                    ..
+                })
+            ),
+            "expected PM2V1 upgrade to Login phase, got {step:?}"
+        );
+        assert!(session.is_modern_aead());
+
+        // Read 42-byte plaintext server hello, derive matching keys, then decrypt first AEAD frame (GC_PHASE(LOGIN))
+        let mut srv_hello_raw = [0_u8; PM2V1_HELLO_WIRE_SIZE];
+        peer.read_exact(&mut srv_hello_raw).await.unwrap();
+        let srv_hello = Pm2v1Hello::decode(&srv_hello_raw).expect("valid server hello");
+        assert_eq!(srv_hello.token_or_time, NOW);
+
+        let shared = x25519_diffie_hellman(&client_secret, &srv_hello.public_key).expect("dh");
+        let keys =
+            Pm2v1Keys::derive(TOKEN, &shared, &client_pub, &srv_hello.public_key).expect("k");
+        let mut cli_ch = Pm2v1Channel::client(keys);
+
+        let mut len_hdr = [0_u8; 4];
+        peer.read_exact(&mut len_hdr).await.unwrap();
+        let pt_len = u32::from_le_bytes(len_hdr) as usize;
+        let mut rest = vec![0_u8; pt_len + 16];
+        peer.read_exact(&mut rest).await.unwrap();
+        cli_ch.feed_ciphertext(&len_hdr).unwrap();
+        cli_ch.feed_ciphertext(&rest).unwrap();
+        let first_gc = cli_ch.try_open_frame(64).unwrap().expect("GC_PHASE frame");
+        assert_eq!(first_gc, vec![0xFD, ClientPhase::Login.legacy_value()]);
+
+        // Send an AEAD-framed CG_PONG from client -> server with zero padding or keepalive bytes
+        let pong_frame = cli_ch.seal_frame(&[HEADER_CG_PONG.value()]).unwrap();
+        peer.write_all(&pong_frame).await.unwrap();
+        let step2 = session.step(NOW).await.unwrap();
+        assert!(
+            matches!(step2, LiveStep::Handled(LiveOutcome::Pong { .. })),
+            "expected authenticated Pong frame, got {step2:?}"
+        );
     }
 }

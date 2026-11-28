@@ -2,7 +2,7 @@
 
 A Linux-native Rust rewrite of the Prodomo Metin2 game and database servers. It exists so that the
 unmodified Prodomo 5.4 client can be pointed at the new server and play exactly as it does against
-the legacy server.
+the legacy server. Beside it, the Godot client ports that client to Godot for macOS.
 
 ## Scope
 
@@ -13,13 +13,25 @@ _Avoid_: old server, C++ server (when meaning the reference), original
 
 **Reference client**:
 The Prodomo 5.4 Windows client built for the Legacy server. It is the only external consumer the
-Rewrite must satisfy, and it is not modified.
+Rewrite must satisfy, and it is not modified. Its C++ source and Python UI are frozen under
+`client/` as the Godot client's behavioural reference (ADR-0009).
 _Avoid_: the client (unqualified), official client, vanilla client
 
 **Rewrite**:
 The Rust servers in this workspace that replace the Legacy server all at once, with a fresh store
 and no mixed deployment.
 _Avoid_: port, new server, Rust server (when meaning the whole system)
+
+**Godot client**:
+The Godot 4 port of the Reference client under `godot_client/`, for macOS (ADR-0009). It talks to
+the Rewrite with the Reference client's records, framed by PM2V1 by default (ADR-0010).
+_Avoid_: the client (unqualified), new client, modern client
+
+**Client Parity**:
+In front of the same server, the Godot client looks and behaves as the Reference client does:
+the same windows, layouts, images, text, input and records, apart from recorded Divergences. Its
+inventory is `docs/parity/client/`.
+_Avoid_: port parity, client fidelity
 
 ## Parity
 

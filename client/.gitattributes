@@ -1,0 +1,4 @@
+# Frozen Reference client snapshot: keep every byte as found (CRLF, legacy code pages).
+* -text
+*.md text
+.gitattributes text

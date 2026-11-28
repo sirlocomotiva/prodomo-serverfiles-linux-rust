@@ -40,6 +40,10 @@ use protocol::gc_guild::{
 use protocol::gc_inventory::HEADER_GC_OWNERSHIP;
 use protocol::gc_mark::{HEADER_GC_MARK_BLOCK, HEADER_GC_MARK_IDXLIST, HEADER_GC_SYMBOL_DATA};
 use protocol::gc_whisper::{WHISPER_TYPE_NORMAL, WHISPER_TYPE_OFFLINE, WHISPER_TYPE_SYSTEM};
+use protocol::modern_aead::{
+    x25519_diffie_hellman, x25519_generate_secret, x25519_public_key, Pm2v1Channel, Pm2v1Hello,
+    Pm2v1Keys, AEAD_TAG_LEN, FRAME_LEN_PREFIX, PM2V1_HELLO_WIRE_SIZE,
+};
 use protocol::tea::{decrypt_padded, encrypt_padded, TeaKey};
 use support::{execute, ScratchDatabase};
 
@@ -277,6 +281,86 @@ fn inventory_rows_keep_the_rules() {
     eprintln!("inventory: {} rows, {counts:?}", rows.len());
 }
 
+/// Why a `ported` Client Parity row's scenario cell names no Godot test, or `None` when it
+/// names one. The cell is `path::name`: a headless Godot test script under `godot_client/tests/`,
+/// relative to the repository root, and a function it defines (ADR-0009).
+fn godot_test_problem(cell: &str) -> Option<String> {
+    let Some((path, name)) = cell.rsplit_once("::") else {
+        return Some(format!("names `{cell}`, which is not `path::name`"));
+    };
+    // Godot loads `.gd` by that exact extension, so the comparison is case-sensitive on purpose.
+    let script = Path::new(path).extension().and_then(|ext| ext.to_str()) == Some("gd");
+    if !path.starts_with("godot_client/tests/") || !script {
+        return Some(format!(
+            "names `{path}`, which is not a script under godot_client/tests/"
+        ));
+    }
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(path);
+    let Ok(text) = std::fs::read_to_string(&source) else {
+        return Some(format!(
+            "names `{path}`, which is not a file of the repository"
+        ));
+    };
+    let defined = text
+        .lines()
+        .any(|line| line.starts_with(&format!("func {name}(")));
+    (!defined).then(|| format!("names `{name}`, which is not a function of `{path}`"))
+}
+
+#[test]
+fn a_client_scenario_cell_names_a_godot_test_function() {
+    let real = "godot_client/tests/test_metin2_port.gd::_test_audio_streams";
+    assert_eq!(godot_test_problem(real), None);
+    // Controls: no path, a script outside the tests folder, a missing file, a missing function.
+    assert!(godot_test_problem("_test_audio_streams").is_some());
+    assert!(godot_test_problem("godot_client/scripts/main.gd::_ready").is_some());
+    assert!(godot_test_problem("godot_client/tests/zzqx.gd::_test_audio_streams").is_some());
+    assert!(godot_test_problem("godot_client/tests/test_metin2_port.gd::zzqx").is_some());
+}
+
+#[test]
+fn client_inventory_rows_keep_the_rules() {
+    let rows = inventory::load(&inventory_dir().join("client")).unwrap_or_else(|problems| {
+        panic!(
+            "the client inventory does not parse:\n{}",
+            problems
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("\n")
+        )
+    });
+    let mut problems: Vec<String> = inventory::check(&rows)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    for row in rows.iter().filter(|row| row.status == Status::Ported) {
+        if let Some(problem) = godot_test_problem(&row.scenario) {
+            problems.push(format!("{}: `{}` {problem}", row.file, row.id));
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+
+    // Controls: every generated table and the hand-kept one are there.
+    for file in [
+        "modules.md",
+        "net-recv.md",
+        "net-send.md",
+        "ui-modules.md",
+        "uiscript.md",
+        "engine.md",
+    ] {
+        assert!(
+            rows.iter().any(|row| row.file == file),
+            "client/{file} has no rows"
+        );
+    }
+    let counts = inventory::counts(&rows);
+    eprintln!("client inventory: {} rows, {counts:?}", rows.len());
+}
+
 /// `cg.any.keep_alive`: a zero byte is one whole frame in every phase, with no answer.
 #[test]
 fn keep_alive_bytes_are_single_byte_frames() {
@@ -384,6 +468,62 @@ fn the_handshake_is_sent_on_accept_and_selects_the_phase() {
         wrong.token ^= 0x0101_0101;
         other.send(&wrong.bytes());
         assert_eq!(other.expect_closed(), Vec::<u8>::new(), "{address}");
+    }
+}
+
+/// PM2V1 (ADR-0010, a Divergence in `docs/STATUS.md`): a hello that echoes the token upgrades
+/// the descriptor, the server answers with its own hello, and the phase record arrives sealed;
+/// a hello with a wrong magic or token closes the descriptor without a byte.
+#[test]
+fn a_pm2v1_hello_upgrades_the_descriptor_or_closes_it() {
+    let Some(database) = ScratchDatabase::create() else {
+        return;
+    };
+    let server = Server::start(binary(), database.url());
+    for (address, phase) in [
+        (server.auth(), PHASE_AUTH),
+        (server.channel(1), PHASE_LOGIN),
+    ] {
+        let (mut client, first) = accepted(address);
+        let secret = x25519_generate_secret().expect("entropy");
+        let public = x25519_public_key(&secret);
+        let hello = |token: u32| {
+            Pm2v1Hello {
+                token_or_time: token,
+                public_key: public,
+            }
+            .encode()
+        };
+        client.send(&hello(first.token));
+        let answer = Pm2v1Hello::decode(&client.expect_bytes(PM2V1_HELLO_WIRE_SIZE))
+            .expect("the server's hello");
+        let shared = x25519_diffie_hellman(&secret, &answer.public_key).expect("shared");
+        let keys =
+            Pm2v1Keys::derive(first.token, &shared, &public, &answer.public_key).expect("keys");
+        let mut channel = Pm2v1Channel::client(keys);
+        // `GC_PHASE` is two bytes: a four-byte length, two sealed bytes, a sixteen-byte tag.
+        channel
+            .feed_ciphertext(&client.expect_bytes(FRAME_LEN_PREFIX + 2 + AEAD_TAG_LEN))
+            .expect("feed");
+        assert_eq!(
+            channel.try_open_frame(2),
+            Ok(Some(vec![GC_PHASE, phase])),
+            "{address}"
+        );
+        // A sealed PONG is read and not answered, as in plaintext.
+        client.send(&channel.seal_frame(&[CG_PONG]).expect("seal"));
+        let (_, quiet) = client.drain(QUIET_WINDOW);
+        assert_eq!(quiet, Quiet::Open, "{address} closed after a sealed PONG");
+
+        // Refusals: the magic's last byte, or the token, is wrong.
+        let (mut other, second) = accepted(address);
+        let mut bad_magic = hello(second.token);
+        bad_magic[4] = b'X';
+        other.send(&bad_magic);
+        assert_eq!(other.expect_closed(), Vec::<u8>::new(), "{address} magic");
+        let (mut other, second) = accepted(address);
+        other.send(&hello(second.token ^ 0x0101_0101));
+        assert_eq!(other.expect_closed(), Vec::<u8>::new(), "{address} token");
     }
 }
 

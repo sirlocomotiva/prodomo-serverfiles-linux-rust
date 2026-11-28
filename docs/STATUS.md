@@ -6,18 +6,18 @@ This page records where the Rewrite stands, what is left, and what is next. Rule
 next steps, and the Divergence and Defect registers here, and writes its story in the ledger. What
 this page said section by section until ledger 678 is in `docs/STATUS_HISTORY.md`.
 
-Last reviewed: 2026-11-15, the direction review (ledger 679); numbers updated at ledger 744.
+Last reviewed: 2026-11-15, the direction review (ledger 679); numbers updated at ledger 747.
 
 ## Where the Rewrite stands
 
 Steps 1 to 4 are done (Packages A–D complete). Step 5 (Package E: the owner's play test with the
 Reference client) is ready to begin (`docs/PLAYTEST.md`).
 
-| measure | value at ledger 745 |
+| measure | value at ledger 747 |
 |---|---|
 | Parity inventory | 2,332 rows: 1,812 `ported`, 0 `partial`, 520 `unused`, 0 `missing`; **Package B complete — all 12 inventory files closed** |
-| Scenarios | 608 tests in `crates/prodomo/tests/parity.rs`, each against the real binary and a scratch store |
-| Tests | 5,797 pass in 46 targets; the scenarios run only with `DATABASE_URL` (ledger 745 has the receipt) |
+| Scenarios | 609 tests in `crates/prodomo/tests/parity.rs`, each against the real binary and a scratch store |
+| Tests | 5,814 pass in 46 targets; the scenarios run only with `DATABASE_URL` (ledger 747 has the receipt) |
 | Client records | client to game: 91 of 92 registered headers; game to client: 126 of 134 (`crates/protocol/src/*_inventory.rs`) |
 | Store | PostgreSQL 18, 48 migrations |
 | Size | about 483,000 lines of Rust, tests included |
@@ -213,6 +213,50 @@ player reaches that was `unused` is reopened.
   by phase. `crates/prodomo/tests/parity.rs` splits into one module per inventory table.
 - The Divergence and Defect registers below get an id per row, and code comments cite the id.
 
+### G. The Godot client (ADR-0009, owner 2026-11-28)
+
+The Godot client (`godot_client/`) becomes a faithful port of the Reference client, whose source
+is frozen under `client/`. It has three layers, each under the original's names:
+
+- the engine (`scripts/world`, `scripts/actors`, `scripts/effects`, `native/`), audited against
+  the C++ libraries;
+- `godot_client/modules/`: one GDScript file per Python module the C++ exports (`net`, `player`,
+  `item`, `chr`, `wndMgr`, ...);
+- `godot_client/ui/`: one GDScript file per `root/*.py`, with the original `uiscript` layouts
+  read at run time.
+
+The hand-built windows go as their ports land. A row is proven by a headless Godot test that
+plays through the client, against the real `prodomo` binary where it needs one.
+
+1. **G1. Foundations.** `client/` frozen; ADR-0009 and ADR-0010; the Client Parity inventory
+   (`docs/parity/client/`) generated from `client/`; the Godot gates in `tools/gates.sh`. The
+   PM2V1 server side lands as its own section (ADR-0010 lists what it needs).
+   *Exit:* the inventory is generated and every gate is green.
+   *Done at ledger 746 and 747*: 2,436 Client Parity rows, all `missing`; the PM2V1 server side
+   runs on `x25519-dalek` and `chacha20poly1305`. Left for G3: the Godot client's native PM2V1
+   code (`godot_client/native/src/modern_aead.cpp`, hand-written) moves to a vetted library,
+   with `godot_client/tests/test_pm2v1_vectors.gd` as its gate.
+2. **G2. The window system.** `wndMgr`, `grp`, `grpText`, `grpImage`, `.sub` sprites, the
+   original fonts, `ui.py` as `ui.gd`, and the `uiscript` loader. *Exit:* every `uiscript` file
+   loads and its rectangles match; the login window renders from `loginwindow.py`.
+3. **G3. Network and the intro.** The `PythonNetworkStream` phases, ported by function, and
+   `intrologin`, `introempire`, `introselect`, `introcreate`, `introloading`. Wire codecs are
+   checked against golden vectors exported from `crates/protocol`. *Exit:* log in, create,
+   select and enter the game through ported windows only.
+4. **G4. The game screen.** `game.py`, `interfacemodule.py`, the taskbar, inventory (multi-cell
+   items, drag, item on item), equipment, character and skills, tooltip, chat, target, minimap,
+   quick slots, affects; combat input as `player`/`chr` port it (`FUNC_COMBO`, attack on hit).
+   *Exit:* tests prove a swing damages a monster, skill-up needs a skill group, a large item
+   takes its cells, and a stone dropped on a weapon fills a socket.
+5. **G5. Systems by family**, a ledger section each: shops and private shops, exchange, safebox
+   and mall, party, guild, messenger, quests, refine, dragon soul, cube, sash, change-look,
+   switchbot, item shop, rewards, fishing. *Exit:* `ui-modules.md` and `net-*.md` closed.
+6. **G6. Engine audit**: motion and combo timing, effects, sound scripts, terrain, water, trees,
+   camera, keyboard and mouse bindings. *Exit:* `engine.md` closed.
+7. **G7. The owner's play test** with the Godot client beside the Reference client.
+
+G2 and G3 can run side by side; within G5 the families are independent.
+
 ## Waiting on the owner
 
 The questions are in `docs/migration/owner-questions.md`, with what each blocks. Decided on
@@ -370,6 +414,7 @@ owner should know about (178.5):
 | A GM grant is one character Name of one account. Names are unique regardless of case, and a Name held by another account must be revoked before it is granted again. | `gmlist` rows are looked up by exact Name in a `std::map` (`G/gm.cpp:55`); nothing stops two rows whose Names differ only in case. |
 | The GM host check and its `gmhost`, `mContactIP`, and `mServerIP` columns are not ported. | Used only when `gm_host_check` is set (`G/gm.cpp:62-105`, `G/config.cpp:45` and `:1212`); none of the owner's `CONFIG` files sets it. |
 | An unknown or malformed client frame closes the descriptor. | Logged and consumed, or ignored (ledger 160.5). |
+| The Godot client frames its records with PM2V1 (X25519 + ChaCha20-Poly1305) by default; the Rewrite accepts PM2V1 and legacy TEA on the same ports (ADR-0010). The server side landed at ledger 747 on `x25519-dalek` and `chacha20poly1305` (scenario `a_pm2v1_hello_upgrades_the_descriptor_or_closes_it`). | Legacy TEA only; byte 251 (`HEADER_CG_KEY_AGREEMENT`) is dead because `_IMPROVED_PACKET_ENCRYPTION_` is never defined. |
 | A store or hashing error during auth closes the connection (ledger 184). | The query failure is logged and the client waits with no answer. |
 | An auth login key is drawn only once the login succeeds, and the panama and hybrid-crypt records are not sent (ledger 184). | The key is drawn before the query (`G/input_auth.cpp:113`); `SendPanamaList` and the crypt keys follow the success, from data absent from `legacy/`. |
 | An `index` line in the map folder with a map index but no name stops the server at start-up (ledger 185). | `sscanf` leaves the name buffer as it was: the previous line's name, or uninitialised bytes on the first line (`G/sectree_manager.cpp:691-775`). |

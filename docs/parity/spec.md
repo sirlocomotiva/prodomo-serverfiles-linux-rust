@@ -74,6 +74,38 @@ A scenario proves a row in the mode the Rewrite ships: a new scenario runs with
 ledger 679 still start in the test-server mode through the harness default
 (`crates/parity/src/server.rs`, `SCENARIO_GAME_DEFAULTS`); `docs/STATUS.md` package C4 moves them.
 
+## Client Parity
+
+`client/` holds the Godot client's inventory (ADR-0009): everything the Reference client does,
+from its frozen source under the repository's `client/`. Its statuses are the ones above;
+`codec` is not used.
+
+| file | rows | kept by | what one row is |
+|---|---|---|---|
+| `client/modules.md` | 1,496 | generated | A function a C++ Python module exports, or one module's constants |
+| `client/net-recv.md` | 168 | generated | A server record one network phase dispatches |
+| `client/net-send.md` | 147 | generated | A `CPythonNetworkStream` function that sends a record (an overload is `.2`) |
+| `client/ui-modules.md` | 429 | generated | A `root/*.py` module, or its last definition of a top-level class |
+| `client/uiscript.md` | 146 | generated | A window layout script |
+| `client/engine.md` | 50 | by hand | A system in a C++ library |
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 python3 docs/parity/tools/gen_client.py
+```
+
+Only C++ the Reference client's release build compiles is listed: `tools/gen_client.py` runs
+`tools/active.py` with the MSVC x86 defines of `UserInterface.vcxproj`'s Release configuration,
+`LOCALE_INC.H`, and every non-guard define in the client's headers. It checks its controls
+before it writes anything: `chr.SetSash` (behind the defined `ENABLE_SASH_SYSTEM`) is listed,
+and `privateShop.GetItemRefineElement` and `item.IsSealScroll` (behind switches nothing defines)
+are not, though their names are in the source.
+
+A client row is `ported` when a headless Godot test passes that drives the Godot client the
+way a player does, through its windows and input, against the real `prodomo` binary where it
+needs a server. A test that writes records by hand proves no client row. The `scenario` cell
+is `godot_client/tests/<script>.gd::<function>`; `client_inventory_rows_keep_the_rules` checks
+the rules above and that the script defines the function.
+
 ## Findings for the owner
 
 - **The adminpage is unreachable in legacy.** `HEADER_CG_TEXT` (64) is registered

@@ -13,6 +13,7 @@ import functools
 import os
 import re
 import subprocess
+import sys
 import tempfile
 
 LEGACY = os.path.normpath(os.path.join(os.path.dirname(__file__), '../../../server/server'))
@@ -27,6 +28,10 @@ TARGET = """#define __FreeBSD__ 1
 #define NDEBUG 1
 #define _THREAD_SAFE 1
 """
+
+# macOS's `cpp` is a wrapper that rejects these arguments ("no input files"); `clang -E` is the
+# same preprocessor called directly. Elsewhere `cpp` is GNU cpp, which the tables were made with.
+PREPROCESSOR = ['clang', '-E'] if sys.platform == 'darwin' else ['cpp']
 
 DIRECTIVE = re.compile(r'\s*#\s*(if|ifdef|ifndef|elif|else|endif|define|undef)\b')
 INCLUDE = re.compile(r'\s*#\s*(include|import|pragma|error|warning|line)\b')
@@ -81,6 +86,14 @@ def prelude():
 @functools.lru_cache(maxsize=None)
 def active_lines(path):
     """The 1-based numbers of the lines the legacy build compiles in `path`."""
+    return active_lines_with(path, prelude())
+
+
+@functools.lru_cache(maxsize=None)
+def active_lines_with(path, switches):
+    """The 1-based numbers of the lines of `path` that survive the conditionals, given the
+    `#define` lines in `switches` (the target's predefines and the build's feature switches).
+    `gen_client.py` calls it with the Reference client's release build."""
     lines = read(path)
     marked = []
     for number, group in join_continuations(lines):
@@ -95,11 +108,11 @@ def active_lines(path):
     # An include guard around the whole file must not hide it: drop a leading #ifndef/#define
     # pair whose macro is only used as the guard.
     with tempfile.NamedTemporaryFile('w', suffix='.cpp', delete=False, encoding='latin-1') as tmp:
-        tmp.write(prelude())
+        tmp.write(switches)
         tmp.write('\n'.join(marked))
         name = tmp.name
     try:
-        out = subprocess.run(['cpp', '-undef', '-P', '-w', '-x', 'c++', name],
+        out = subprocess.run(PREPROCESSOR + ['-undef', '-P', '-w', '-x', 'c++', name],
                              capture_output=True, text=True, encoding='latin-1', check=True).stdout
     finally:
         os.unlink(name)

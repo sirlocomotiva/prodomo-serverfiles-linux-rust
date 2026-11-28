@@ -330,6 +330,38 @@ impl ClientLifecycle {
         })
     }
 
+    /// Complete the handshake via the in-band `PM2V1` (X25519 + ChaCha20-Poly1305) upgrade.
+    ///
+    /// Advances the outer phase to `Auth` or `Login` per the server role and emits a
+    /// `SetPhase` effect whose `GC_PHASE` record rides the newly established AEAD channel.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LifecycleError::Closed`] after close and
+    /// [`LifecycleError::HandshakeUnsupported`] outside the handshake phase.
+    pub fn on_modern_upgrade(self, now: u32) -> Result<LifecycleReduction, LifecycleError> {
+        if self.phase == ClientPhase::Close {
+            return Err(LifecycleError::Closed);
+        }
+        if self.phase != ClientPhase::Handshake {
+            return Err(LifecycleError::HandshakeUnsupported { phase: self.phase });
+        }
+        let handshake = self.handshake.complete_modern(now);
+        let next_phase = client_phase(handshake.phase());
+        Ok(LifecycleReduction {
+            state: Self {
+                phase: next_phase,
+                handshake,
+                heartbeat: self.heartbeat,
+            },
+            effects: vec![LifecycleEffect::SetPhase {
+                phase: next_phase,
+                output_boundary: LifecycleInputBoundary::LegacyTea,
+                input_boundary: LifecycleInputBoundary::LegacyTea,
+            }],
+        })
+    }
+
     /// Apply an explicit post-handshake descriptor phase transition.
     ///
     /// The source calls `SetPhase` when login succeeds, a player is loaded,

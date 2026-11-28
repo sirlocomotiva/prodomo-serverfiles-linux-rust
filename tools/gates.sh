@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Runs every gate of AGENTS.md ("BUILD AND TEST") and writes the receipt a ledger section needs.
+# The Godot client's gates come first, from `tools/godot_gates.sh`.
 #
 #   tools/gates.sh <output-dir>
 #
@@ -59,6 +60,11 @@ tests() {
         say "$1: FAILED $test"
     done
 }
+
+# The Godot client's gates need no Rust; they report themselves as not run where Godot is not.
+if ! "$root/tools/godot_gates.sh" "$out"; then
+    failed=1
+fi
 
 say "toolchain: $(cargo --version 2>&1); $(rustc --version 2>&1)"
 for tool in cargo rustc; do

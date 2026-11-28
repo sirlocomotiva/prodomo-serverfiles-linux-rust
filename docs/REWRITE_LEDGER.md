@@ -58834,3 +58834,133 @@ passed, 0 failed in 46 targets; with it 5,797 passed, 0 failed in 46 targets (49
 and `cargo doc` clean; `temp-files` 0, `servers` 0, `scratch-dbs` 0, `cores` 0; `allows` 132.
 No test failed on the first run. Parity: 1,812 `ported`, 0 `partial`, 520 `unused`, 0 `missing`,
 0 `codec`, of 2,332 rows (100% closed); 608 scenarios. No ADR changed.
+
+## 746. G1: the Godot client's foundations (ADR-0009)
+
+Opens **Package G** of `docs/STATUS.md` and does its first step. The owner decided on 2026-11-28
+that the Godot client is a port of the Reference client: the same windows, layouts and behaviour,
+the UI hand-ported to GDScript, macOS only, and PM2V1 by default.
+
+- **Decisions:**
+  - ADR-0009 (the Godot client ports the Reference client) and ADR-0010 (PM2V1 is its default
+    transport).
+  - ADR-0001 gets a 2026-11-28 amendment: the Reference client's source is now in the
+    repository.
+  - `CONTEXT.md` gains **Godot client** and **Client Parity**.
+  - `AGENTS.md` describes `client/`, `godot_client/`, the Godot gates, and how to run the Rust
+    gates in a container on macOS.
+  - `docs/migration/owner-questions.md` records the standing decisions.
+- **`client/` frozen:**
+  - The Reference client's C++ source (`client/source/`, 671 files including 16 `.vcxproj`).
+  - Its Python UI (`client/root/`, `client/root/uiscript/`) and its `locale/*/ui` scripts.
+  - `client/README.md` gives provenance and SHA-256 hashes. The tree hash is source
+    `12f45b4e…7bb6`; it excludes `.DS_Store`.
+- **Client Parity inventory (`docs/parity/client/`):** 2,436 rows, all `missing`.
+  - `docs/parity/tools/gen_client.py` generates five of the six tables: `modules.md` 1,496 rows,
+    `net-recv.md` 168, `net-send.md` 147, `ui-modules.md` 429, `uiscript.md` 146. `engine.md`
+    (50 rows) is kept by hand.
+  - Only code the release build compiles is kept. The generator applies the MSVC predefines and
+    `LOCALE_INC.H`, using `active.py`'s new `active_lines_with`. On macOS, `active.py` runs
+    `clang -E` because Apple's `cpp` wrapper refuses its arguments.
+  - A class that is defined twice is listed once, at its live definition (five in `ui.py`).
+  - `check_controls` guards the filter. It refuses to write the tables unless `chr.SetSash` is
+    listed and `privateShop.GetItemRefineElement` and `item.IsSealScroll` are dropped. A mutant
+    that drops the `LOCALE_INC` switches is killed, and so is one that turns filtering off.
+  - `docs/parity/spec.md` gains a "Client Parity" section. A `ported` row names
+    `godot_client/tests/<script>.gd::<function>`.
+  - `crates/prodomo/tests/parity.rs` gains two rule tests:
+    - `a_client_scenario_cell_names_a_godot_test_function`, with controls;
+    - `client_inventory_rows_keep_the_rules`.
+- **Godot gates (`tools/godot_gates.sh`, called first by `tools/gates.sh`):**
+  - `godot-scripts` compiles every project script (`godot_client/tests/check_scripts.gd`), with an
+    inline broken source and a sound one as controls. `Godot --headless --editor --quit` was
+    tried first and rejected: it returned 0 on a broken script that no scene references.
+  - `godot-pm2v1` runs the PM2V1 golden vectors (ledger 747).
+  - `godot-port` runs `test_metin2_port.gd`.
+  - `godot-left` fails on any new untracked file under `godot_client/`.
+  - Every run is stopped after `GODOT_GATE_SECS` (default 900). Without Godot the gates report
+    "not run".
+
+## 747. PM2V1 server side on audited crates (ADR-0010)
+
+The server side of the PM2V1 transport. It was uncommitted, with hand-written X25519 and
+ChaCha20-Poly1305 and a module-wide `#![allow]`. It now lands on audited implementations, as the
+owner approved on 2026-11-28 (ADR-0010 amendment).
+
+- **Dependencies:**
+  - An online `cargo fetch` (owner's go-ahead) added `x25519-dalek` 2.0.1 (`static_secrets`),
+    `chacha20poly1305` 0.10 (no default features), `sha2` 0.10 and `getrandom` 0.2 as workspace
+    dependencies of `protocol`.
+  - The fetch only added entries to `Cargo.lock`: aead, chacha20, chacha20poly1305, cipher,
+    curve25519-dalek 4.1.3 (with its derive crate), fiat-crypto, inout, opaque-debug, poly1305,
+    rustc_version, universal-hash, x25519-dalek and zeroize_derive. No existing version changed.
+  - Every gate below then ran offline.
+- **`crates/protocol/src/modern_aead.rs`:**
+  - The hello codec, the key derivation over SHA-256, and the sequenced frame channel. The tag
+    covers the length prefix, and the nonce is the 64-bit sequence number.
+  - New `x25519_generate_secret` uses the OS's entropy source. A low-order peer key is refused
+    (`was_contributory`). The channel's `Debug` output never shows a key.
+  - No `#[allow]` attributes.
+  - 11 tests:
+    - RFC 7748 §6.1 and RFC 8439 §2.8.2;
+    - low-order points (zero, and an order-8 point);
+    - golden bytes for the hello, the derived keys and three frames;
+    - a malformed hello, length bounds, wrong sequence and tampered frames, generated secrets, and
+      a key-free `Debug`.
+  - The golden bytes were first computed by the hand-written code. The audited crates reproduce
+    them, and so does the Godot client's native code (`godot_client/tests/test_pm2v1_vectors.gd`):
+    three independent implementations agree.
+- **Descriptor (`client_live.rs`, `handshake.rs`, `lifecycle.rs`):**
+  - Header `0xFB` with the magic `PM2V` during the handshake upgrades the descriptor. The server
+    answers with its hello, and every later record, `GC_PHASE` first, is sealed.
+  - A hello with a wrong magic, version, token or key is refused unanswered.
+  - A tampered frame stops the session.
+  - `/dev/urandom` reads are replaced by `getrandom`.
+  - Unit tests:
+    - `a_pm2v1_hello_with_a_wrong_field_is_refused_unanswered`;
+    - `a_tampered_pm2v1_frame_stops_the_session`.
+- **Scenario:** `a_pm2v1_hello_upgrades_the_descriptor_or_closes_it`, on the auth listener and on
+  Channel 1.
+  - A good hello is answered by the server hello, then a sealed `GC_PHASE`, then a sealed PONG,
+    which the client does not answer.
+  - A bad magic, and a token XOR `0x01010101`, each close the descriptor with no bytes sent.
+- **Records:**
+  - `HEADER_CG_KEY_AGREEMENT`'s constant gains a note: the byte is dead for the Reference client
+    and is the PM2V1 hello's first byte. Its inventory row is unchanged.
+  - The Divergence row in `docs/STATUS.md` now says the server side has landed.
+  - Left for G3: the Godot client's native `modern_aead.cpp` is still hand-written. It moves to a
+    vetted library under the same vectors.
+
+Gates (2026-11-28), `tools/gates.sh` in `rust:1.100.0-bookworm` (Podman on macOS) with
+`DATABASE_URL=postgres://prodomo:...@prodomo-pg18:5432/prodomo`, cargo 1.100.0 and rustc
+1.100.0. All of the following were clean or zero:
+
+- fmt, build and Clippy;
+- without `DATABASE_URL`: 5,814 passed, 0 failed in 46 targets;
+- with `DATABASE_URL`: 5,814 passed, 0 failed in 46 targets (716 s);
+- doc-tests and `cargo doc`;
+- `temp-files` 0, `servers` 0, `cores` 0;
+- `scratch-dbs` 0, checked by hand with `psql` on `prodomo-pg18`, because the container could not
+  reach it to check;
+- `allows` 132.
+
+On the first run, 4 tests failed without `DATABASE_URL`, all in `operator_console::pipe_tests`:
+
+- `a_write_to_the_read_only_end_of_a_pipe_reports_success_and_sends_nothing`
+- `each_echo_is_read_and_the_pipe_never_ends_between_them`
+- `prepare_is_happy_to_reuse_a_pipe_that_is_already_there`
+- `prepare_makes_a_named_pipe_and_not_a_regular_file`
+
+In each, `mkfifo` was refused because the output folder, and so the tests' temporary folder, was
+on the macOS bind mount. The run was stopped. It passed with the output folder on the container's
+disk, and `AGENTS.md` now says to put it there.
+
+Godot gates on the host (Godot 4.7.2):
+
+- `godot-scripts` 48 checked, 0 broken;
+- `godot-pm2v1` 0 failed;
+- `godot-port` 59 passed, 0 failed;
+- `godot-left` 0.
+
+Parity: unchanged at 2,332 server rows (1,812 `ported`, 520 `unused`); 609 scenarios. Client
+Parity: 2,436 rows, all `missing`. New ADRs: 0009 and 0010; ADR-0001 amended.
