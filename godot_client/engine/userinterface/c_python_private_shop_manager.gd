@@ -46,7 +46,7 @@ static func _get_graphic() -> Object:
 static func _get_minimap() -> Object:
 	if _minimap_override != null:
 		return _minimap_override
-	var scr: Variant = ResourceLoader.load("res://engine/userinterface/c_python_mini_map.gd")
+	var scr: Variant = ResourceLoader.load("res://engine/userinterface/c_python_minimap.gd")
 	if scr != null and scr.has_method("Instance"):
 		return scr.call("Instance")
 	return null

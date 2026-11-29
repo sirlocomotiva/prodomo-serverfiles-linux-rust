@@ -8,10 +8,15 @@ static func SetChatColor(iType: int, r: int, g: int, b: int) -> void:
 	CPythonChat.Instance().SetChatColor(iType, r, g, b)
 
 
+# Optional test hook for intro tests replacing PyModules.override("chat", ...) (ADR-0011).
+static var _test_clear_hook: Callable = Callable()
+
 # PythonChatModule.cpp:28 chatClear
 static func Clear() -> void:
+	if _test_clear_hook.is_valid():
+		_test_clear_hook.call()
+		return
 	CPythonChat.Instance().Destroy()
-
 
 # PythonChatModule.cpp:34 chatClose
 static func Close() -> void:

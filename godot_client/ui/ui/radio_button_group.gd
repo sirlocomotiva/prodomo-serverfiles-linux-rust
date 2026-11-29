@@ -2,36 +2,8 @@
 # Generated from the frozen source by the `ui` port's translator and reviewed by hand; the
 # conventions are godot_client/PORTING.md's: `__mem_func__(f)` and `proxy(o)` are a Callable and
 # the object itself (a Callable keeps no object alive), `apply(f, a)` is `f.callv(a)`, Python 2's
-# int `/` and `%` are `ui._py.div` / `ui._py.mod`, and `__del__` is NOTIFICATION_PREDELETE.
+# int `/` and `%` are `UiUtil.div` / `UiUtil.mod`, and `__del__` is NOTIFICATION_PREDELETE.
 extends RefCounted
-
-# The C++ modules, reached through PyModules at run time (ui/pyscript/py_modules.gd), so that
-# a module or function another port has not written yet is a run-time error where Python
-# would raise, not a compile error. The names are the modules' own.
-@warning_ignore("shadowed_global_identifier")
-static var app = PyModules.find("app")
-@warning_ignore("shadowed_global_identifier")
-static var chr = PyModules.find("chr")
-@warning_ignore("shadowed_global_identifier")
-static var dbg = PyModules.find("dbg")
-@warning_ignore("shadowed_global_identifier")
-static var grp = PyModules.find("grp")
-@warning_ignore("shadowed_global_identifier")
-static var guild = PyModules.find("guild")
-@warning_ignore("shadowed_global_identifier")
-static var ime = PyModules.find("ime")
-@warning_ignore("shadowed_global_identifier")
-static var item = PyModules.find("item")
-@warning_ignore("shadowed_global_identifier")
-static var player = PyModules.find("player")
-@warning_ignore("shadowed_global_identifier")
-static var privateShop = PyModules.find("privateShop")
-@warning_ignore("shadowed_global_identifier")
-static var skill = PyModules.find("skill")
-@warning_ignore("shadowed_global_identifier")
-static var snd = PyModules.find("snd")
-@warning_ignore("shadowed_global_identifier")
-static var wndMgr = PyModules.find("wndMgr")
 
 var buttonGroup
 var selectedBtnIdx
@@ -114,7 +86,7 @@ func OnClick(btnIdx):
 	var button
 	var selectEvent
 	var unselectEvent
-	if (ui._py.eq(btnIdx, self.selectedBtnIdx)):
+	if (UiUtil.eq(btnIdx, self.selectedBtnIdx)):
 		return null
 	var _t1 = self.buttonGroup[self.selectedBtnIdx]
 	button = _t1[0]

@@ -2,7 +2,7 @@
 # Generated from the frozen source by the `ui` port's translator and reviewed by hand; the
 # conventions are godot_client/PORTING.md's: `__mem_func__(f)` and `proxy(o)` are a Callable and
 # the object itself (a Callable keeps no object alive), `apply(f, a)` is `f.callv(a)`, Python 2's
-# int `/` and `%` are `ui._py.div` / `ui._py.mod`, and `__del__` is NOTIFICATION_PREDELETE.
+# int `/` and `%` are `UiUtil.div` / `UiUtil.mod`, and `__del__` is NOTIFICATION_PREDELETE.
 extends "res://ui/ui/window.gd"
 
 var MIDDLE_BAR_POS = 5 # ui.py:5873
@@ -55,7 +55,7 @@ class MiddleBar extends "res://ui/ui/drag_button.gd":
 		if self.middle:
 			super.SetSize(self.middle.GetWidth(), height)
 			val = 0
-			if (not ui._py.eq(self.middle.GetHeight(), 0)):
+			if (not UiUtil.eq(self.middle.GetHeight(), 0)):
 				val = float(height) / self.middle.GetHeight()
 			self.middle.SetRenderingRect(0, 0, 0, (-1.0) + val)
 		else:
@@ -96,7 +96,7 @@ func SetDownButton(upVisual, overVisual, downVisual):
 func SetMiddleImage(img):
 	self.middleBar.MakeImage(img)
 	self.SCROLLBAR_MIDDLE_HEIGHT = self.middleBar.GetHeight()
-	self.MIDDLE_BAR_POS = ui._py.div(self.SCROLLBAR_WIDTH - self.middleBar.GetWidth(), 2)
+	self.MIDDLE_BAR_POS = UiUtil.div(self.SCROLLBAR_WIDTH - self.middleBar.GetWidth(), 2)
 
 # ui.py:5942 ScrollBarTemplate.SetBarPartImages
 func SetBarPartImages(topImg, centerImg, bottomImg):
@@ -108,14 +108,14 @@ func SetBarPartImages(topImg, centerImg, bottomImg):
 	self.barBottomImage.LoadImage(bottomImg)
 	self.barBottomImage.Show()
 	self.SCROLLBAR_WIDTH = max(self.barTopImage.GetWidth(), self.SCROLLBAR_WIDTH)
-	self.MIDDLE_BAR_POS = ui._py.div(self.SCROLLBAR_WIDTH - self.middleBar.GetWidth(), 2)
+	self.MIDDLE_BAR_POS = UiUtil.div(self.SCROLLBAR_WIDTH - self.middleBar.GetWidth(), 2)
 
 # ui.py:5953 ScrollBarTemplate.SetBarImage
 func SetBarImage(img):
 	self.barImage.LoadImage(img)
 	self.barImage.Show()
 	self.SCROLLBAR_WIDTH = max(self.barImage.GetWidth(), self.SCROLLBAR_WIDTH)
-	self.MIDDLE_BAR_POS = ui._py.div(self.SCROLLBAR_WIDTH - self.middleBar.GetWidth(), 2)
+	self.MIDDLE_BAR_POS = UiUtil.div(self.SCROLLBAR_WIDTH - self.middleBar.GetWidth(), 2)
 
 # ui.py:5959 ScrollBarTemplate.CreateScrollBar
 func CreateScrollBar():
@@ -216,13 +216,13 @@ func UpdateBarImage():
 	var centerHeight
 	if self.barImage.IsShow():
 		val = 0
-		if (not ui._py.eq(self.barImage.GetHeight(), 0)):
+		if (not UiUtil.eq(self.barImage.GetHeight(), 0)):
 			val = self.GetHeight() / float(self.barImage.GetHeight())
 		self.barImage.SetRenderingRect(0.0, 0.0, 0.0, (-1.0) + val)
 	if self.barCenterImage.IsShow():
 		centerHeight = self.GetHeight() - (self.barTopImage.GetHeight() + self.barBottomImage.GetHeight())
 		val = 0
-		if (not ui._py.eq(self.barCenterImage.GetHeight(), 0)):
+		if (not UiUtil.eq(self.barCenterImage.GetHeight(), 0)):
 			val = centerHeight / float(self.barCenterImage.GetHeight())
 		self.barCenterImage.SetRenderingRect(0.0, 0.0, 0.0, (-1.0) + val)
 	if self.barBottomImage.IsShow():
@@ -255,7 +255,7 @@ func OnMove():
 	var yLocal
 	if self.lockFlag:
 		return null
-	if (ui._py.eq(0, self.pageSize)):
+	if (UiUtil.eq(0, self.pageSize)):
 		return null
 	var _t1 = self.middleBar.GetLocalPosition()
 	xLocal = _t1[0]
@@ -273,7 +273,7 @@ func OnMouseLeftButtonDown():
 	var _t1 = self.GetMouseLocalPosition()
 	xMouseLocalPosition = _t1[0]
 	yMouseLocalPosition = _t1[1]
-	pickedPos = (yMouseLocalPosition - self.SCROLLBAR_BUTTON_HEIGHT) - (ui._py.div(self.SCROLLBAR_MIDDLE_HEIGHT, 2))
+	pickedPos = (yMouseLocalPosition - self.SCROLLBAR_BUTTON_HEIGHT) - (UiUtil.div(self.SCROLLBAR_MIDDLE_HEIGHT, 2))
 	newPos = float(pickedPos) / float(self.pageSize)
 	self.SetPos(newPos)
 
@@ -289,7 +289,7 @@ func UnlockScroll():
 func OnWheelMove(iLen):
 	var pos
 	pos = self.GetPos()
-	iLen = (float(abs(iLen) - 100) / 100.0) * (ui._py.div(iLen, abs(iLen)))
+	iLen = (float(abs(iLen) - 100) / 100.0) * (UiUtil.div(iLen, abs(iLen)))
 	iLen *= -1
 	pos += iLen
 	self.SetPos(pos)

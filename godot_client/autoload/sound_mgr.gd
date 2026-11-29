@@ -29,6 +29,8 @@ var _stream_cache: Dictionary = {} # path -> AudioStream
 var _play_history: Dictionary = {} # path -> last_time_sec
 var _listener_pos: Vector3 = Vector3.ZERO
 var _current_bgm_path: String = ""
+var _pending_mss_sounds: Array[Dictionary] = []
+var _mss_cache: Dictionary = {} # norm_path -> Array[Dictionary]
 
 
 func _ready() -> void:
@@ -75,6 +77,33 @@ func _process(delta: float) -> void:
 					slot.path = ""
 			BgmState.PLAY:
 				slot.player.volume_db = _linear_to_db(slot.cur_vol * master_bgm)
+	tick_pending_mss_sounds(delta)
+
+
+func tick_pending_mss_sounds(delta: float) -> Array[String]:
+	var fired: Array[String] = []
+	if _pending_mss_sounds.is_empty():
+		return fired
+	var i: int = _pending_mss_sounds.size() - 1
+	while i >= 0:
+		var entry: Dictionary = _pending_mss_sounds[i]
+		var rem: float = float(entry.get("delay", 0.0)) - delta
+		entry["delay"] = rem
+		if rem <= 0.0:
+			_pending_mss_sounds.remove_at(i)
+			var sf: String = str(entry.get("path", ""))
+			if not sf.is_empty():
+				if bool(entry.get("is_3d", false)):
+					play_sound_3d(sf, entry.get("world_pos", Vector3.ZERO) as Vector3, true)
+				else:
+					play_sound_2d(sf)
+				fired.append(sf)
+		i -= 1
+	return fired
+
+
+func clear_pending_mss_sounds() -> void:
+	_pending_mss_sounds.clear()
 
 
 func _refresh_volumes() -> void:
@@ -144,6 +173,8 @@ func stop_all_music() -> void:
 
 
 func play_sound_2d(path: String, volume_scale: float = 1.0) -> void:
+	if _sfx_2d_pool.is_empty():
+		return
 	var stream := _load_audio_stream(path, false)
 	if stream == null:
 		return
@@ -156,6 +187,8 @@ func play_sound_2d(path: String, volume_scale: float = 1.0) -> void:
 
 
 func play_sound_3d(path: String, world_pos: Vector3, check_freq: bool = true, volume_scale: float = 1.0) -> void:
+	if _sfx_3d_pool.is_empty():
+		return
 	if world_pos.distance_squared_to(_listener_pos) > SOUND_3D_MAX_DIST * SOUND_3D_MAX_DIST:
 		return
 	var norm := path.replace("\\", "/").to_lower()
@@ -172,27 +205,167 @@ func play_sound_3d(path: String, world_pos: Vector3, check_freq: bool = true, vo
 	var p3 := _sfx_3d_pool[_sfx_3d_cursor]
 	_sfx_3d_cursor = (_sfx_3d_cursor + 1) % MAX_3D_SLOTS
 	p3.stream = stream
-	p3.global_position = world_pos
+	if p3.is_inside_tree():
+		p3.global_position = world_pos
+	else:
+		p3.position = world_pos
 	var vol := _miles_vol_curve(GameSettings.sound_volume if GameSettings else 0.8) * volume_scale
 	p3.volume_db = _linear_to_db(vol)
 	p3.play()
 
 
-## Parse & play Metin2 .mss sound script (e.g., sound/pc/warrior/skill/...)
-func play_mss_script(mss_path: String, world_pos: Vector3) -> void:
-	var txt := VFS.read_text(mss_path)
-	if txt.is_empty():
-		return
-	var base_dir := mss_path.replace("\\", "/").get_base_dir()
-	for raw_line in txt.split("\n"):
-		var tokens: PackedStringArray = _TFL.tokenize_line(raw_line)
-		if tokens.size() >= 2 and tokens[0].to_lower() == "soundfilename":
-			var sf := tokens[1].replace("\\", "/")
-			if not sf.begins_with("sound/") and not sf.begins_with("d:/"):
-				sf = base_dir.path_join(sf)
-			play_sound_3d(sf, world_pos, true)
-			return
+func play_3d_sfx(path: String, world_pos: Vector3, check_freq: bool = true, volume_scale: float = 1.0) -> void:
+	play_sound_3d(path, world_pos, check_freq, volume_scale)
 
+
+# MilesLib/Type.cpp:17 NSound::LoadSoundInformationPiece
+## Parses a Metin2 .mss sound script into an Array of {time: float, path: String, file: String}.
+func parse_mss_text(text: String, base_dir: String = "") -> Array:
+	var result: Array = []
+	var stripped: String = text.strip_edges()
+	if stripped.is_empty():
+		return result
+	var norm_base: String = base_dir.replace("\\", "/")
+
+	# 1) Modern JSON shim (if a converted .mss JSON is ever passed)
+	if stripped.begins_with("{"):
+		var jparser := JSON.new()
+		if jparser.parse(stripped) == OK and jparser.data is Dictionary:
+			var jdict: Dictionary = jparser.data as Dictionary
+			if jdict.has("sounds") and jdict["sounds"] is Array:
+				for sv in (jdict["sounds"] as Array):
+					if sv is Dictionary:
+						var sd: Dictionary = sv as Dictionary
+						var raw_f: String = str(sd.get("file", sd.get("path", "")))
+						var sf_j: String = _resolve_mss_sound_path(raw_f, norm_base)
+						if not sf_j.is_empty():
+							var ft_j: float = maxf(0.0, float(sd.get("time", 0.0)))
+							result.append({"time": ft_j, "path": sf_j, "file": sf_j})
+				return result
+			if jdict.has("tree") and jdict["tree"] is Dictionary:
+				var tree_d: Dictionary = jdict["tree"] as Dictionary
+				var props_v: Variant = tree_d.get("props", {})
+				if props_v is Dictionary:
+					return _extract_mss_entries_from_props(props_v as Dictionary, norm_base)
+
+	# 2) Standard Metin2 .mss via TextFileLoader tokenization (handles quotes, tabs/spaces, // # ; comments)
+	var props: Dictionary = {}
+	for raw_line in text.split("\n"):
+		var trimmed: String = raw_line.strip_edges()
+		if trimmed.is_empty() or trimmed.begins_with("#") or trimmed.begins_with(";"):
+			continue
+		var tokens: Array[String] = _TFL.tokenize_line(raw_line)
+		if tokens.size() < 2:
+			continue
+		var key: String = tokens[0].to_lower()
+		props[key] = tokens.slice(1)
+
+	return _extract_mss_entries_from_props(props, norm_base)
+
+
+func _extract_mss_entries_from_props(props: Dictionary, norm_base: String) -> Array:
+	var result: Array = []
+	if props.has("sounddatacount"):
+		var cnt_toks: Variant = props["sounddatacount"]
+		var count: int = 0
+		if cnt_toks is Array and not (cnt_toks as Array).is_empty():
+			count = int((cnt_toks as Array)[0])
+		else:
+			count = int(cnt_toks)
+		for i in range(maxi(0, count)):
+			var key_padded: String = "sounddata%02d" % i
+			var key_plain: String = "sounddata%d" % i
+			var entry_v: Variant = props.get(key_padded, props.get(key_plain, null))
+			if entry_v is Array and (entry_v as Array).size() >= 2:
+				var arr: Array = entry_v as Array
+				var f_time: float = maxf(0.0, float(arr[0]))
+				var sf: String = _resolve_mss_sound_path(str(arr[1]), norm_base)
+				if not sf.is_empty():
+					result.append({"time": f_time, "path": sf, "file": sf})
+		if not result.is_empty() or count == 0:
+			return result
+
+	# Scan uncounted SoundDataNN entries if SoundDataCount was omitted
+	var sd_keys: Array[String] = []
+	for k_v in props.keys():
+		var ks: String = str(k_v).to_lower()
+		if ks.begins_with("sounddata") and ks != "sounddatacount":
+			sd_keys.append(ks)
+	sd_keys.sort()
+	for ks in sd_keys:
+		var ev: Variant = props[ks]
+		if ev is Array and (ev as Array).size() >= 2:
+			var arr2: Array = ev as Array
+			var f_time2: float = maxf(0.0, float(arr2[0]))
+			var sf2: String = _resolve_mss_sound_path(str(arr2[1]), norm_base)
+			if not sf2.is_empty():
+				result.append({"time": f_time2, "path": sf2, "file": sf2})
+	if not result.is_empty():
+		return result
+
+	# 3) Legacy single-line SoundFileName fallback
+	if props.has("soundfilename"):
+		var sf_v: Variant = props["soundfilename"]
+		var raw_sf: String = ""
+		if sf_v is Array and not (sf_v as Array).is_empty():
+			raw_sf = str((sf_v as Array)[0])
+		elif sf_v is String:
+			raw_sf = sf_v as String
+		var sf3: String = _resolve_mss_sound_path(raw_sf, norm_base)
+		if not sf3.is_empty():
+			result.append({"time": 0.0, "path": sf3, "file": sf3})
+	return result
+
+
+static func _resolve_mss_sound_path(raw_path: String, norm_base: String) -> String:
+	var sf: String = raw_path.strip_edges().replace("\\", "/")
+	if sf.is_empty():
+		return ""
+	var low: String = sf.to_lower()
+	if not norm_base.is_empty() and not low.begins_with("sound/") and not low.begins_with("bgm/") and not low.begins_with("d:/") and not low.begins_with("ymir work/"):
+		sf = norm_base.path_join(sf)
+	return sf
+
+
+## Parse & schedule Metin2 .mss sound script (e.g., sound/pc/warrior/onehand_sword/combo_01.mss).
+## Fires fTime <= 0.0 entries immediately and queues timed entries in _pending_mss_sounds.
+func play_mss_script(mss_path: String, world_pos: Variant = null, speed_scale: float = 1.0) -> void:
+	var norm_key: String = mss_path.strip_edges().replace("\\", "/").to_lower()
+	if norm_key.is_empty():
+		return
+	var entries: Array = []
+	if _mss_cache.has(norm_key):
+		entries = _mss_cache[norm_key]
+	else:
+		var txt: String = VFS.read_text(mss_path) if VFS != null else ""
+		if txt.is_empty():
+			return
+		var base_dir: String = mss_path.replace("\\", "/").get_base_dir()
+		entries = parse_mss_text(txt, base_dir)
+		_mss_cache[norm_key] = entries
+	if entries.is_empty():
+		return
+
+	var spd: float = maxf(0.25, speed_scale)
+	var is_3d: bool = (world_pos is Vector3)
+	for ev in entries:
+		var entry: Dictionary = ev as Dictionary
+		var sf: String = str(entry.get("path", entry.get("file", "")))
+		if sf.is_empty():
+			continue
+		var delay: float = float(entry.get("time", 0.0)) / spd
+		if delay <= 0.0:
+			if is_3d:
+				play_sound_3d(sf, world_pos as Vector3, true)
+			else:
+				play_sound_2d(sf)
+		else:
+			_pending_mss_sounds.append({
+				"delay": delay,
+				"path": sf,
+				"world_pos": world_pos,
+				"is_3d": is_3d,
+			})
 
 func _load_audio_stream(path: String, loop: bool) -> AudioStream:
 	var norm := path.replace("\\", "/").to_lower()
@@ -279,4 +452,6 @@ func _exit_tree() -> void:
 		if p3 != null and is_instance_valid(p3):
 			p3.stop()
 			p3.stream = null
+	_pending_mss_sounds.clear()
+	_mss_cache.clear()
 	_stream_cache.clear()

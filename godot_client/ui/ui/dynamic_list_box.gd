@@ -2,7 +2,7 @@
 # Generated from the frozen source by the `ui` port's translator and reviewed by hand; the
 # conventions are godot_client/PORTING.md's: `__mem_func__(f)` and `proxy(o)` are a Callable and
 # the object itself (a Callable keeps no object alive), `apply(f, a)` is `f.callv(a)`, Python 2's
-# int `/` and `%` are `ui._py.div` / `ui._py.mod`, and `__del__` is NOTIFICATION_PREDELETE.
+# int `/` and `%` are `UiUtil.div` / `UiUtil.mod`, and `__del__` is NOTIFICATION_PREDELETE.
 extends "res://ui/ui/window.gd"
 
 var TEMPORARY_PLACE = 3 # ui.py:7758
@@ -94,7 +94,7 @@ func ChangeItem(number, text):
 	for _i1 in self.keyDict:
 		key = _i1
 		value = self.keyDict[_i1]
-		if (ui._py.eq(value, number)):
+		if (UiUtil.eq(value, number)):
 			self.textDict[key] = text
 			if (number < len(self.itemList)):
 				self.itemList[key].SetText(text)
@@ -150,7 +150,7 @@ func ArrangeItem():
 
 # ui.py:7866 DynamicListBox.GetViewItemCount
 func GetViewItemCount():
-	return int(ui._py.div(self.GetHeight(), self.stepSize))
+	return int(UiUtil.div(self.GetHeight(), self.stepSize))
 
 # ui.py:7869 DynamicListBox.GetItemCount
 func GetItemCount():
@@ -164,7 +164,7 @@ func SetEvent(event):
 func SelectItem(line):
 	if not self.keyDict.has(line):
 		return null
-	if (ui._py.eq(line, self.selectedLine)):
+	if (UiUtil.eq(line, self.selectedLine)):
 		return null
 	self.selectedLine = line + self.currentPosition
 	self.event.call(self.keyDict.get(self.selectedLine, 0), self.textDict.get(self.selectedLine, "None"))
@@ -212,7 +212,7 @@ func OnUpdate():
 		xMouse = _t2[0]
 		yMouse = _t2[1]
 		if ((yMouse - y) < (height - 1)):
-			self.overLine = ui._py.div(yMouse - y, self.stepSize)
+			self.overLine = UiUtil.div(yMouse - y, self.stepSize)
 			if (self.overLine < 0):
 				self.overLine = -1
 			if (self.overLine >= len(self.itemList)):
@@ -232,10 +232,10 @@ func OnRender():
 	yRender -= self.TEMPORARY_PLACE
 	widthRender = self.width
 	heightRender = self.height + (self.TEMPORARY_PLACE * 2)
-	if (not ui._py.eq(-1, self.overLine)):
+	if (not UiUtil.eq(-1, self.overLine)):
 		grp.SetColor(grp.GenerateColor(51.0 / 255.0, 50.0 / 255.0, 49.0 / 255.0, 1.0))
 		grp.RenderBar(xRender + 2, (yRender + (self.overLine * self.stepSize)) + 4, self.width - 3, self.stepSize)
-	if (not ui._py.eq(-1, self.selectedLine)):
+	if (not UiUtil.eq(-1, self.selectedLine)):
 		if (self.selectedLine >= self.currentPosition) and (self.selectedLine < (self.currentPosition + self.GetVisibleLineCount())):
 			if ((self.selectedLine - self.basePos) < self.showLineCount):
 				grp.SetColor(grp.GenerateColor(255.0 / 255.0, 150.0 / 255.0, 95.0 / 255.0, 0.2))

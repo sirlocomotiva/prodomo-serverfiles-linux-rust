@@ -1,8 +1,6 @@
 # Port of `client/root/intrologo.py` class `LogoWindow` (line 13).
 extends "res://ui/ui/script_window.gd"
 
-@warning_ignore("shadowed_global_identifier")
-static var net = PyModules.find("net")
 
 var videoList = []
 var stream

@@ -62,14 +62,12 @@ func _test_compiles() -> void:
 
 
 func _test_py_helpers() -> void:
-	var py: Script = load("res://ui/ui/_py.gd")
-	_check(py.div(-7, 2) == -4 and py.div(7, 2) == 3, "Python 2 int division floors")
-	_check(is_equal_approx(py.div(7.0, 2), 3.5), "a float operand divides as floats")
-	_check(py.mod(-7, 3) == 2, "Python int % takes the divisor's sign")
-	_check(py.mod("%d-%s", [3, "a"]) == "3-a", "str % tuple formats")
-	_check(py.slice("abcdef", 1, -1) == "bcde" and py.slice([1, 2, 3], null, 2) == [1, 2],
+	_check(UiUtil.div(-7, 2) == -4 and UiUtil.div(7, 2) == 3, "UiUtil int division floors")
+	_check(is_equal_approx(UiUtil.div(7.0, 2), 3.5), "a float operand divides as floats")
+	_check(UiUtil.mod(-7, 3) == 2, "UiUtil int % takes the divisor's sign")
+	_check(UiUtil.mod("%d-%s", [3, "a"]) == "3-a", "str % tuple formats")
+	_check(UiUtil.slice("abcdef", 1, -1) == "bcde" and UiUtil.slice([1, 2, 3], null, 2) == [1, 2],
 		"slices")
-
 
 func _test_constinfo() -> void:
 	var ci: Script = load("res://ui/constInfo.gd")
@@ -90,14 +88,13 @@ func _test_constinfo() -> void:
 	_check(ci.EXTRA_UI_FEATURE == 1 and ci.AUTO_REFINE_DATA["NPC"] == [0, -1, -1, 0],
 		"flag-guarded module variables are set")
 	_check(ci.get_reg("ui_port_test_missing", "d") == "d", "get_reg default for a missing value")
-	# Layouts and localeInfo read the module through PyModules.
-	_check(PyModules.getattr("constInfo", "IN_GAME_SHOP_ENABLE") == [true, 0],
-		"PyModules reads a constInfo variable")
-	_check(not PyModules.getattr("constInfo", "NO_SUCH_SETTING")[0],
-		"control: PyModules refuses a name constInfo lacks")
-	var f: Array = PyModules.getattr("constInfo", "IS_AUTO_POTION")
-	_check(f[0] and (f[1] as Callable).call(72723) == 1, "PyModules hands out a constInfo function")
-
+	# Direct GDScript access + constInfo.getattr/Get (ADR-0011: no PyModules).
+	_check(ci.CONSOLE_ENABLE == 0 and ci.getattr("CONSOLE_ENABLE") == [true, 0] and ci.IN_GAME_SHOP_ENABLE == ci.getattr("IN_GAME_SHOP_ENABLE")[1],
+		"constInfo reads a variable directly and via getattr")
+	_check(not ci.getattr("NO_SUCH_SETTING")[0],
+		"control: constInfo.getattr refuses a name constInfo lacks")
+	var f: Array = ci.getattr("IS_AUTO_POTION")
+	_check(f[0] and (f[1] as Callable).call(72723) == 1, "constInfo.getattr hands out a function")
 
 func _test_ime() -> void:
 	ime.SetText("")
@@ -132,19 +129,9 @@ func _test_ime() -> void:
 
 
 func _test_windows() -> void:
-	var wnd: Variant = PyModules.find("wndMgr")
-	var grp_module: Variant = PyModules.find("grp")
-	var blocked: PackedStringArray = []
-	if wnd == null or not (wnd as Script).can_instantiate():
-		blocked.append("wndMgr does not compile")
-	if grp_module == null or not (grp_module as Script).can_instantiate():
-		blocked.append("the grp module is not ported")
-	if not blocked.is_empty():
-		print("BLOCKED window tests: %s" % ", ".join(blocked))
-		return
 	var ui_script: Script = load("res://ui/ui.gd")
 	var wm: Object = load("res://engine/eterpythonlib/c_window_manager.gd").Instance()
-	wnd.SetScreenSize(800, 600)
+	wndMgr.SetScreenSize(800, 600)
 	# CPythonApplication::Create sets the window resolution the mouse is scaled by.
 	wm.SetResolution(800, 600)
 
@@ -158,7 +145,7 @@ func _test_windows() -> void:
 
 	# loginwindow.py through ScriptWindow and PythonScriptLoader.
 	var sw: Variant = ui_script.ScriptWindow.new()
-	var loader: Variant = ui_script.PythonScriptLoader.new()
+	var loader: Variant = ui_script.UILayoutLoader.new()
 	loader.LoadScriptFile(sw, "uiscript/loginwindow.py")
 	_check(sw.IsChild("LoginButton") and sw.IsChild("LoginEditline") and sw.IsChild("Background"),
 		"loginwindow.py names its children")

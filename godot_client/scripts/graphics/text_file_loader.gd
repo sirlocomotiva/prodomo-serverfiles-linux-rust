@@ -68,7 +68,9 @@ var source_path: String = ""
 
 
 static func load_from_vfs(path: String) -> TextFileLoader:
-	var txt := VFS.read_text(path)
+	var tree := Engine.get_main_loop() as SceneTree
+	var vfs: Node = tree.root.get_node_or_null("VFS") if (tree != null and tree.root != null) else null
+	var txt: String = str(vfs.call("read_text", path)) if vfs != null else ""
 	if txt.is_empty():
 		return null
 	var loader := TextFileLoader.new()

@@ -6,6 +6,12 @@ class_name ActorInstance
 ## by bone name), hit-flash shader, knockback physics, smooth yaw interpolation,
 ## and StaticBody3D click-targeting collider.
 
+signal motion_event_triggered(motion_event: Dictionary)
+
+const TARGET_RING_SEGMENTS: int = 32
+const TARGET_RING_GROUND_EPS: float = 0.05
+static var _target_ring_tex: ImageTexture = null
+
 enum AnimState {
 	WAIT = 0,
 	WALK = 1,
@@ -69,6 +75,7 @@ var _remote_duration: float = 0.0
 
 var _effect_mgr: Node = null
 var _collision_world: CollisionWorld = null
+var _map_outdoor: Node3D = null
 # Scene hierarchy
 var _race_mgr: RaceManager = null
 var _visual_root: Node3D = null
@@ -106,6 +113,16 @@ var _lunge_timer: float = 0.0
 var _lunge_duration: float = 0.0
 var _smooth_visual_y_offset: float = 0.0
 var _prev_ground_y: float = NAN
+var _current_motion_data: Dictionary = {}
+var _motion_elapsed: float = 0.0
+var _motion_speed_scale: float = 1.0
+var _fired_motion_events: Dictionary = {}
+var _dispatched_motion_events: Array[Dictionary] = []
+var _target_ring_mat: StandardMaterial3D = null
+var _target_ring_last_pos: Vector3 = Vector3(NAN, NAN, NAN)
+var _target_ring_dirty: bool = true
+var _target_ring_inner_r: float = 0.55
+var _target_ring_outer_r: float = 0.75
 
 
 func _ready() -> void:
@@ -117,6 +134,16 @@ func set_effect_manager(em: Node) -> void:
 	_effect_mgr = em
 	if is_pc and aura_vnum > 0 and _rider_holder != null and _aura_node == null:
 		_rebuild_aura()
+
+
+func set_collision_world(col_world: CollisionWorld) -> void:
+	_collision_world = col_world
+	_target_ring_dirty = true
+
+
+func set_map_outdoor(outdoor: Node3D) -> void:
+	_map_outdoor = outdoor
+	_target_ring_dirty = true
 
 func init_from_info(info: Dictionary) -> void:
 	vid = int(info.get("vid", 0))
@@ -352,6 +379,9 @@ func _clear_visuals() -> void:
 	if is_instance_valid(_target_ring):
 		_target_ring.queue_free()
 		_target_ring = null
+	_target_ring_mat = null
+	_target_ring_dirty = true
+	_target_ring_last_pos = Vector3(NAN, NAN, NAN)
 	if is_instance_valid(_pick_body):
 		_pick_body.queue_free()
 		_pick_body = null
@@ -678,32 +708,140 @@ func get_bone_world_pos(bone_name: String) -> Vector3:
 	return global_position + Vector3(0.0, 1.0, 0.0)
 
 
+# GameLib/TerrainDecal.cpp:25 CTerrainDecal::Make
+static func _get_target_ring_texture() -> ImageTexture:
+	if _target_ring_tex != null:
+		return _target_ring_tex
+	var w: int = 64
+	var h: int = 16
+	var img: Image = Image.create(w, h, false, Image.FORMAT_RGBA8)
+	for y in range(h):
+		var v: float = (float(y) + 0.5) / float(h)
+		var radial: float = pow(sin(clampf(v, 0.0, 1.0) * PI), 1.15)
+		var core: float = exp(-pow((v - 0.5) * 4.5, 2.0)) * 0.45
+		for x in range(w):
+			var u: float = float(x) / float(w)
+			var arc_pulse: float = 0.68 + 0.32 * pow(absf(sin(u * 2.0 * PI)), 1.4)
+			var alpha: float = clampf((radial * 0.85 + core) * arc_pulse, 0.0, 1.0)
+			img.set_pixel(x, y, Color(1.0, 1.0, 1.0, alpha))
+	_target_ring_tex = ImageTexture.create_from_image(img)
+	return _target_ring_tex
+
+
 func _build_target_ring() -> void:
 	_target_ring = MeshInstance3D.new()
 	_target_ring.name = "TargetRing"
-	var torus := TorusMesh.new()
-	torus.inner_radius = maxf(0.55, collision_radius * 0.95)
-	torus.outer_radius = maxf(0.72, collision_radius * 1.18)
-	torus.rings = 24
-	torus.ring_segments = 6
-	_target_ring.mesh = torus
-	_target_ring.scale = Vector3(1.0, 0.12, 1.0)
-	_target_ring.position = Vector3(0.0, 0.08, 0.0)
+	_target_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_target_ring_inner_r = maxf(0.55, collision_radius * 0.95)
+	_target_ring_outer_r = maxf(0.75, collision_radius * 1.22)
 
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.albedo_texture = _get_target_ring_texture()
 	if actor_type == TYPE_NPC:
-		mat.albedo_color = Color(0.28, 0.95, 0.42, 0.85)
+		mat.albedo_color = Color(0.28, 0.95, 0.42, 0.92)
 	elif actor_type == TYPE_STONE:
-		mat.albedo_color = Color(0.88, 0.35, 1.0, 0.88)
+		mat.albedo_color = Color(0.88, 0.35, 1.0, 0.94)
 	else:
-		mat.albedo_color = Color(1.0, 0.25, 0.20, 0.88)
+		mat.albedo_color = Color(1.0, 0.25, 0.20, 0.94)
+	_target_ring_mat = mat
 	_target_ring.material_override = mat
 	_target_ring.visible = false
 	add_child(_target_ring)
+	_target_ring_dirty = true
+	_update_target_ring_conformance()
 
+
+func _sample_target_ring_height(wx: float, wz: float, ref_y: float) -> float:
+	if _collision_world != null and is_instance_valid(_collision_world):
+		return _collision_world.get_ground_height(wx, wz, ref_y)
+	if _map_outdoor != null and is_instance_valid(_map_outdoor) and _map_outdoor.has_method(&"get_height"):
+		return float(_map_outdoor.call(&"get_height", wx, wz))
+	return ref_y
+
+
+func update_target_ring_conformance(col_world: CollisionWorld = null) -> void:
+	if col_world != null:
+		_collision_world = col_world
+	_target_ring_dirty = true
+	_update_target_ring_conformance()
+
+
+func _update_target_ring_conformance() -> void:
+	if not is_instance_valid(_target_ring):
+		return
+	var base_pos: Vector3 = global_position if is_inside_tree() else position
+	var segs: int = TARGET_RING_SEGMENTS
+	var inner_r: float = _target_ring_inner_r
+	var outer_r: float = _target_ring_outer_r
+	var has_terrain: bool = (
+		(_collision_world != null and is_instance_valid(_collision_world))
+		or (_map_outdoor != null and is_instance_valid(_map_outdoor) and _map_outdoor.has_method(&"get_height"))
+	)
+
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var indices := PackedInt32Array()
+	verts.resize((segs + 1) * 2)
+	norms.resize((segs + 1) * 2)
+	uvs.resize((segs + 1) * 2)
+	indices.resize(segs * 6)
+
+	for i in range(segs + 1):
+		var t: float = float(i) / float(segs)
+		var ang: float = t * TAU
+		var ca: float = cos(ang)
+		var sa: float = sin(ang)
+		var ix: float = ca * inner_r
+		var iz: float = sa * inner_r
+		var ox: float = ca * outer_r
+		var oz: float = sa * outer_r
+		var iy: float = TARGET_RING_GROUND_EPS
+		var oy: float = TARGET_RING_GROUND_EPS
+		if has_terrain:
+			var hi: float = _sample_target_ring_height(base_pos.x + ix, base_pos.z + iz, base_pos.y)
+			var ho: float = _sample_target_ring_height(base_pos.x + ox, base_pos.z + oz, base_pos.y)
+			iy = clampf(hi - base_pos.y + TARGET_RING_GROUND_EPS, -1.5, 1.5)
+			oy = clampf(ho - base_pos.y + TARGET_RING_GROUND_EPS, -1.5, 1.5)
+		var vi: int = i * 2
+		verts[vi] = Vector3(ix, iy, iz)
+		verts[vi + 1] = Vector3(ox, oy, oz)
+		norms[vi] = Vector3.UP
+		norms[vi + 1] = Vector3.UP
+		uvs[vi] = Vector2(t, 0.0)
+		uvs[vi + 1] = Vector2(t, 1.0)
+
+	for i in range(segs):
+		var v0: int = i * 2
+		var v1: int = v0 + 1
+		var v2: int = v0 + 2
+		var v3: int = v0 + 3
+		var idx: int = i * 6
+		indices[idx] = v0
+		indices[idx + 1] = v2
+		indices[idx + 2] = v1
+		indices[idx + 3] = v1
+		indices[idx + 4] = v2
+		indices[idx + 5] = v3
+
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = indices
+
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_target_ring.mesh = mesh
+	_target_ring.position = Vector3.ZERO
+	_target_ring.rotation = Vector3.ZERO
+	_target_ring_last_pos = base_pos
+	_target_ring_dirty = false
 
 func _build_pick_collider() -> void:
 	_pick_body = StaticBody3D.new()
@@ -740,14 +878,58 @@ func _apply_dynamic_scale() -> void:
 # Animation State Machine & Combat Actions
 # ==============================================================================
 
+func get_current_motion_data() -> Dictionary:
+	return _current_motion_data
+
+
+func get_motion_elapsed() -> float:
+	return _motion_elapsed
+
+
+func get_motion_speed_scale() -> float:
+	return _motion_speed_scale
+
+
+func get_dispatched_motion_events() -> Array[Dictionary]:
+	return _dispatched_motion_events
+
+
+# GameLib/ActorInstanceBattle.cpp:173 CActorInstance::InputComboAttackCommand
+func is_in_combo_input_window() -> bool:
+	if is_dead or anim_state != AnimState.ATTACK:
+		return false
+	var start_t: float = float(_current_motion_data.get("combo_input_start_time", 0.0))
+	var end_t: float = float(_current_motion_data.get("combo_input_end_time", 0.0))
+	if end_t <= start_t:
+		return false
+	var spd: float = maxf(0.25, _motion_speed_scale)
+	var scaled_start: float = start_t / spd
+	var scaled_end: float = end_t / spd
+	return _motion_elapsed >= scaled_start and _motion_elapsed <= scaled_end
+
+
+func apply_motion_data_for_test(motion_data: Dictionary, state: int = AnimState.ATTACK, speed_scale: float = 1.0) -> void:
+	anim_state = state
+	var spd: float = maxf(0.25, speed_scale)
+	var is_one_shot: bool = (state == AnimState.ATTACK or state == AnimState.SKILL or state == AnimState.DAMAGE or state == AnimState.EMOTION)
+	_start_motion_tracking(motion_data, spd, is_one_shot, state == AnimState.DEAD)
+	if state == AnimState.ATTACK:
+		_attack_lock_timer = clampf(_action_timer * 0.72, 0.16, 0.55)
+
+
+# GameLib/ActorInstanceMotion.cpp:344 CActorInstance::InterceptMotion
 func set_anim_state(new_state: int, force: bool = false, skill_vnum: int = 0, skill_grade: int = 1) -> void:
 	if not force and anim_state == new_state and new_state != AnimState.ATTACK and new_state != AnimState.SKILL:
 		return
 	anim_state = new_state
+	# Restore visibility if a previous motion ended while hidden (ActorInstanceMotion.cpp:741)
+	if is_instance_valid(_visual_root):
+		_visual_root.visible = true
 
 	var motion_key: String = "wait"
 	var loop: bool = true
 	var speed_scale: float = 1.0
+	var fallback_action_timer: float = 0.0
 
 	match new_state:
 		AnimState.WAIT:
@@ -766,29 +948,67 @@ func set_anim_state(new_state: int, force: bool = false, skill_vnum: int = 0, sk
 			motion_key = "attack_%d" % clampi(combo_index, 1, 4)
 			loop = false
 			speed_scale = clampf(float(attack_speed) / 100.0, 0.8, 2.4)
-			_action_timer = clampf(0.56 / speed_scale, 0.25, 0.85)
+			fallback_action_timer = clampf(0.56 / speed_scale, 0.25, 0.85)
 		AnimState.SKILL:
 			motion_key = "skill"
 			loop = false
-			_action_timer = 0.72
+			fallback_action_timer = 0.72
 		AnimState.DAMAGE:
 			motion_key = "damage"
 			loop = false
-			_action_timer = 0.34
+			fallback_action_timer = 0.34
 		AnimState.DEAD:
 			motion_key = "dead"
 			loop = false
-			_action_timer = 0.0
+			fallback_action_timer = 0.0
 			_attack_lock_timer = 0.0
 		AnimState.EMOTION:
 			motion_key = "emotion_clap"
 			loop = false
-			_action_timer = 2.0
+			fallback_action_timer = 2.0
 
-	_play_motion(motion_key, loop, speed_scale, skill_vnum, skill_grade)
+	_action_timer = fallback_action_timer
+	var grade_clamped: int = clampi(skill_grade, 1, 4)
+	var mdata: Dictionary = _resolve_motion_data_for_key(motion_key, skill_vnum, grade_clamped)
+	var has_msa_dur: bool = _start_motion_tracking(mdata, speed_scale, not loop, new_state == AnimState.DEAD)
+	_play_motion(motion_key, loop, speed_scale, skill_vnum, grade_clamped, mdata, has_msa_dur)
 	if new_state == AnimState.ATTACK:
-		_attack_lock_timer = clampf(_action_timer * 0.72, 0.16, 0.45)
+		var next_combo_t: float = float(mdata.get("next_combo_time", 0.0))
+		var msa_dur: float = float(mdata.get("duration", 0.0))
+		if has_msa_dur and next_combo_t > 0.05 and next_combo_t <= msa_dur:
+			_attack_lock_timer = clampf((next_combo_t * 0.82) / maxf(0.25, speed_scale), 0.16, 0.55)
+		else:
+			_attack_lock_timer = clampf(_action_timer * 0.72, 0.16, 0.45)
 	_sync_mount_anim(new_state)
+
+
+func _resolve_motion_data_for_key(motion_key: String, skill_vnum: int = 0, skill_grade: int = 1) -> Dictionary:
+	if _race_mgr == null:
+		return {}
+	if is_pc:
+		return _race_mgr.resolve_pc_motion_data(race, motion_key, weapon_vnum, mount_vnum > 0, skill_vnum, skill_grade)
+	return _race_mgr.resolve_mob_attack_motion_data(race, motion_key)
+
+
+func _start_motion_tracking(mdata: Dictionary, speed_scale: float, is_one_shot: bool, is_dead_state: bool = false) -> bool:
+	_current_motion_data = mdata
+	_motion_elapsed = 0.0
+	_motion_speed_scale = maxf(0.25, speed_scale)
+	_fired_motion_events.clear()
+	_dispatched_motion_events.clear()
+
+	var has_msa_dur: bool = false
+	if bool(mdata.get("has_msa", false)):
+		var raw_dur: float = float(mdata.get("duration", 0.0))
+		if raw_dur > 0.05 and is_one_shot and not is_dead_state:
+			_action_timer = clampf(raw_dur / _motion_speed_scale, 0.12, 6.0)
+			has_msa_dur = true
+		if is_one_shot and SoundMgr != null:
+			var mss_path: String = str(mdata.get("sound_script_path", ""))
+			if not mss_path.is_empty() and VFS != null and VFS.file_exists(mss_path):
+				var spos: Vector3 = global_position if is_inside_tree() else position
+				SoundMgr.play_mss_script(mss_path, spos, _motion_speed_scale)
+	return has_msa_dur
 
 
 func play_attack(combo_override: int = -1) -> int:
@@ -822,22 +1042,29 @@ func play_skill(skill_vnum: int, skill_grade: int = 1) -> void:
 
 func play_emotion(emotion_name: String) -> void:
 	anim_state = AnimState.EMOTION
+	if is_instance_valid(_visual_root):
+		_visual_root.visible = true
 	_action_timer = 2.2
-	_play_motion("emotion_" + emotion_name.to_lower(), false, 1.0, 0, 1)
+	var mkey: String = "emotion_" + emotion_name.to_lower()
+	var mdata: Dictionary = _resolve_motion_data_for_key(mkey, 0, 1)
+	var has_msa_dur: bool = _start_motion_tracking(mdata, 1.0, true, false)
+	_play_motion(mkey, false, 1.0, 0, 1, mdata, has_msa_dur)
 
 
-func _play_motion(motion_key: String, loop: bool, speed_scale: float, skill_vnum: int, skill_grade: int = 1) -> void:
+func _play_motion(motion_key: String, loop: bool, speed_scale: float, skill_vnum: int,
+		skill_grade: int = 1, mdata: Dictionary = {}, has_msa_dur: bool = false) -> void:
 	if _anim_player == null or _anim_lib == null or _skeleton == null or _race_mgr == null:
 		return
 
 	var grade_clamped: int = clampi(skill_grade, 1, 4)
 	var anim_name: String = motion_key if skill_vnum <= 0 else ("%s_%d_%d" % [motion_key, skill_vnum, grade_clamped])
 	if not _loaded_anim_keys.has(anim_name):
-		var gr2_path: String = ""
-		if is_pc:
-			gr2_path = _race_mgr.resolve_pc_motion_path(race, motion_key, weapon_vnum, mount_vnum > 0, skill_vnum, grade_clamped)
-		else:
-			gr2_path = _race_mgr.resolve_mob_motion_path(race, motion_key)
+		var gr2_path: String = str(mdata.get("motion_file", ""))
+		if gr2_path.is_empty() or (VFS != null and not VFS.file_exists(gr2_path)):
+			if is_pc:
+				gr2_path = _race_mgr.resolve_pc_motion_path(race, motion_key, weapon_vnum, mount_vnum > 0, skill_vnum, grade_clamped)
+			else:
+				gr2_path = _race_mgr.resolve_mob_motion_path(race, motion_key)
 
 		if not gr2_path.is_empty():
 			var anim: Animation = Gr2ModelLoader.load_gr2_animation(gr2_path, _skeleton, loop)
@@ -852,12 +1079,96 @@ func _play_motion(motion_key: String, loop: bool, speed_scale: float, skill_vnum
 			_loaded_anim_keys[anim_name] = false
 
 	if bool(_loaded_anim_keys.get(anim_name, false)) and _anim_lib.has_animation(StringName(anim_name)):
-		var blend: float = 0.08 if (anim_state == AnimState.ATTACK or anim_state == AnimState.DAMAGE) else 0.14
+		var blend: float = 0.15
+		match anim_state:
+			AnimState.ATTACK:
+				blend = 0.10
+			AnimState.DAMAGE:
+				blend = 0.08
+			AnimState.DEAD:
+				blend = 0.06
+			_:
+				blend = 0.15
+		var anim_sn: StringName = StringName(anim_name)
 		_anim_player.speed_scale = speed_scale
-		_anim_player.play(StringName(anim_name), blend)
-		if not loop and _anim_player.current_animation_length > 0.05 and anim_state != AnimState.DEAD:
+		if not loop and _anim_player.current_animation == anim_sn:
+			_anim_player.seek(0.0, true)
+		_anim_player.play(anim_sn, blend)
+		if not has_msa_dur and not loop and _anim_player.current_animation_length > 0.05 and anim_state != AnimState.DEAD:
 			_action_timer = clampf(_anim_player.current_animation_length / maxf(0.25, speed_scale), 0.25, 2.5)
 
+
+# GameLib/ActorInstanceMotionEvent.cpp:13 CActorInstance::MotionEventProcess
+func _tick_motion_events() -> void:
+	if _current_motion_data.is_empty():
+		return
+	var events_v: Variant = _current_motion_data.get("motion_events", null)
+	if not (events_v is Array):
+		return
+	var events: Array = events_v as Array
+	if events.is_empty():
+		return
+	var motion_time: float = _motion_elapsed * _motion_speed_scale
+	for idx in range(events.size()):
+		if _fired_motion_events.has(idx):
+			continue
+		var ev_v: Variant = events[idx]
+		if not (ev_v is Dictionary):
+			_fired_motion_events[idx] = true
+			continue
+		var ev: Dictionary = ev_v as Dictionary
+		var st: float = float(ev.get("start_time", 0.0))
+		if motion_time >= st:
+			_fired_motion_events[idx] = true
+			_dispatch_motion_event(ev)
+
+
+# GameLib/ActorInstanceMotionEvent.cpp:38 CActorInstance::MotionEventProcess
+func _dispatch_motion_event(ev: Dictionary) -> void:
+	var etype: int = int(ev.get("event_type", 0))
+	var cur_pos: Vector3 = global_position if is_inside_tree() else position
+	match etype:
+		RaceManager.MOTION_EVENT_TYPE_EFFECT:
+			# Skill VFX are scheduled by ActorManager/EffectManager.spawn_skill_effect to avoid duplicates
+			if anim_state != AnimState.SKILL and _effect_mgr != null and is_instance_valid(_effect_mgr) and _effect_mgr.has_method(&"spawn_mse_effect"):
+				var efile: String = str(ev.get("effect_file", ""))
+				if not efile.is_empty() and (VFS == null or VFS.file_exists(efile)):
+					var att: bool = bool(ev.get("attaching", false))
+					var fol: bool = bool(ev.get("following", false))
+					var bone: String = str(ev.get("bone", ""))
+					var offset: Vector3 = ev.get("offset", Vector3.ZERO) as Vector3
+					var attach_node: Node3D = null
+					var spawn_pos: Vector3 = cur_pos
+					if att and fol:
+						attach_node = find_or_create_effect_anchor(bone)
+					elif att and not bone.is_empty() and bone.to_lower() != "bip01 footsteps":
+						spawn_pos = get_bone_world_pos(bone)
+					var dur: float = maxf(0.8, float(_current_motion_data.get("duration", 1.2)))
+					_effect_mgr.call(&"spawn_mse_effect", efile, spawn_pos, dur, attach_node, current_yaw, offset)
+		RaceManager.MOTION_EVENT_TYPE_EFFECT_TO_TARGET:
+			if anim_state != AnimState.SKILL and _effect_mgr != null and is_instance_valid(_effect_mgr) and _effect_mgr.has_method(&"spawn_mse_effect"):
+				var efile2: String = str(ev.get("effect_file", ""))
+				if not efile2.is_empty() and (VFS == null or VFS.file_exists(efile2)):
+					var offset2: Vector3 = ev.get("offset", Vector3.ZERO) as Vector3
+					var dur2: float = maxf(0.8, float(_current_motion_data.get("duration", 1.2)))
+					_effect_mgr.call(&"spawn_mse_effect", efile2, cur_pos, dur2, null, current_yaw, offset2)
+		RaceManager.MOTION_EVENT_TYPE_SOUND:
+			var sfile: String = str(ev.get("sound_file", ""))
+			if not sfile.is_empty() and SoundMgr != null:
+				if sfile.to_lower().ends_with(".mss"):
+					SoundMgr.play_mss_script(sfile, cur_pos, _motion_speed_scale)
+				else:
+					SoundMgr.play_3d_sfx(sfile, cur_pos, not is_pc)
+		RaceManager.MOTION_EVENT_TYPE_CHARACTER_SHOW:
+			if is_instance_valid(_visual_root):
+				_visual_root.visible = true
+		RaceManager.MOTION_EVENT_TYPE_CHARACTER_HIDE:
+			if is_instance_valid(_visual_root):
+				_visual_root.visible = false
+		_:
+			pass
+	_dispatched_motion_events.append(ev)
+	motion_event_triggered.emit(ev)
 func _sync_mount_anim(state: int) -> void:
 	if _mount_anim_player == null:
 		return
@@ -917,9 +1228,12 @@ func apply_knockback(from_pos: Vector3, impulse: float = 4.2) -> void:
 	knockback.set_knockback(push_dir, impulse, 11.0)
 
 func set_targeted(active: bool) -> void:
+	if active and not is_instance_valid(_target_ring):
+		_build_target_ring()
 	if is_instance_valid(_target_ring):
 		_target_ring.visible = active
-
+		if active:
+			_update_target_ring_conformance()
 
 func set_yaw_degrees(deg: float, instant: bool = false) -> void:
 	target_yaw = deg_to_rad(deg)
@@ -955,6 +1269,15 @@ func get_move_speed_mps() -> float:
 
 
 func get_attack_cooldown() -> float:
+	if anim_state == AnimState.ATTACK and bool(_current_motion_data.get("has_msa", false)):
+		var spd: float = clampf(float(attack_speed) / 100.0, 0.8, 2.4)
+		var next_t: float = float(_current_motion_data.get("next_combo_time", 0.0))
+		var end_t: float = float(_current_motion_data.get("combo_input_end_time", 0.0))
+		var dur: float = float(_current_motion_data.get("duration", 0.0))
+		if next_t > 0.05 and (end_t <= 0.0 or next_t <= end_t + 0.05):
+			return clampf(next_t / spd, 0.18, 1.5)
+		if dur > 0.05:
+			return clampf((dur * 0.72) / spd, 0.22, 1.5)
 	return clampf(0.58 * (100.0 / maxf(40.0, float(attack_speed))), 0.22, 1.2)
 
 
@@ -986,9 +1309,11 @@ func start_remote_move(dst_pos: Vector3, rot_deg: float, duration_ms: int) -> vo
 
 func tick_actor(delta: float, collision_world: CollisionWorld) -> void:
 	_proc_time += delta
+	_motion_elapsed += delta
 	if collision_world != null:
-		_collision_world = collision_world
-
+		if _collision_world != collision_world:
+			_collision_world = collision_world
+			_target_ring_dirty = true
 	# Authentic Metin2 constant-angular-velocity turning (InstanceBaseMovement.cpp:131-143)
 	var diff: float = wrapf(target_yaw - current_yaw, -PI, PI)
 	var max_rot_rad: float = deg_to_rad(1500.0 if mount_vnum > 0 else 1200.0)
@@ -1004,10 +1329,13 @@ func tick_actor(delta: float, collision_world: CollisionWorld) -> void:
 	# Keep sash bone proxy synced to animated Spine2 pose
 	_sync_sash_pose()
 
-	# Spin target ring gently
+	# Scroll target ring UV highlight and keep vertices conformed to terrain slope
 	if is_instance_valid(_target_ring) and _target_ring.visible:
-		_target_ring.rotate_y(delta * 1.8)
-
+		if _target_ring_mat != null:
+			_target_ring_mat.uv1_offset.x = fmod(_target_ring_mat.uv1_offset.x + delta * 0.28, 1.0)
+		var cur_p: Vector3 = global_position if is_inside_tree() else position
+		if _target_ring_dirty or is_nan(_target_ring_last_pos.x) or cur_p.distance_squared_to(_target_ring_last_pos) > 0.0025:
+			_update_target_ring_conformance()
 	# Decay hit-flash shader uniform
 	if _hit_flash > 0.0:
 		_hit_flash = maxf(0.0, _hit_flash - delta * 4.5)
@@ -1022,31 +1350,46 @@ func tick_actor(delta: float, collision_world: CollisionWorld) -> void:
 
 	# Forward attack lunge with collision resolution
 	if _lunge_timer > 0.0 and not is_dead:
+		var cur_lunge_pos: Vector3 = global_position if is_inside_tree() else position
 		var frac: float = clampf(_lunge_timer / maxf(0.02, _lunge_duration), 0.0, 1.0)
-		var desired: Vector3 = global_position + _lunge_vel * frac * delta
-		if collision_world != null:
-			global_position = collision_world.resolve_movement(global_position, desired, collision_radius)
+		var desired: Vector3 = cur_lunge_pos + _lunge_vel * frac * delta
+		var next_lunge_pos: Vector3 = collision_world.resolve_movement(cur_lunge_pos, desired, collision_radius) if collision_world != null else desired
+		if is_inside_tree():
+			global_position = next_lunge_pos
 		else:
-			global_position = desired
+			position = next_lunge_pos
 		_lunge_timer = maxf(0.0, _lunge_timer - delta)
 		if _lunge_timer <= 0.0:
 			_lunge_vel = Vector3.ZERO
 
 	# Knockback physics slide
 	if knockback.is_moving():
-		global_position = knockback.update(delta, global_position, collision_world, collision_radius)
+		var cur_kb_pos: Vector3 = global_position if is_inside_tree() else position
+		var next_kb_pos: Vector3 = knockback.update(delta, cur_kb_pos, collision_world, collision_radius)
+		if is_inside_tree():
+			global_position = next_kb_pos
+		else:
+			position = next_kb_pos
+
 	# Remote movement interpolation (for NPCs, Mobs, and remote PCs)
 	if is_moving_remote and not is_main and not is_dead:
 		_remote_elapsed += delta
 		var t: float = clampf(_remote_elapsed / maxf(0.05, _remote_duration), 0.0, 1.0)
 		var next_p: Vector3 = _remote_start_pos.lerp(_remote_dst_pos, t)
+		var cur_rm_y: float = global_position.y if is_inside_tree() else position.y
 		if collision_world != null:
-			next_p.y = collision_world.get_ground_height(next_p.x, next_p.z, global_position.y)
-		global_position = next_p
+			next_p.y = collision_world.get_ground_height(next_p.x, next_p.z, cur_rm_y)
+		if is_inside_tree():
+			global_position = next_p
+		else:
+			position = next_p
 		if t >= 1.0:
 			is_moving_remote = false
 			if anim_state == AnimState.WALK or anim_state == AnimState.RUN:
 				set_anim_state(AnimState.WAIT)
+
+	# Dispatch timed .msa MotionEventData entries as playback crosses each StartingTime
+	_tick_motion_events()
 
 	# Return one-shot animations to WAIT when finished
 	if _action_timer > 0.0:
@@ -1054,17 +1397,17 @@ func tick_actor(delta: float, collision_world: CollisionWorld) -> void:
 		if _action_timer <= 0.0 and not is_dead:
 			if anim_state == AnimState.ATTACK or anim_state == AnimState.SKILL or anim_state == AnimState.DAMAGE or anim_state == AnimState.EMOTION:
 				set_anim_state(AnimState.RUN if is_moving_remote else AnimState.WAIT)
-
 	# Subtle procedural motion when no skeletal GR2 animation is active
 	if is_instance_valid(_model_root) and (_anim_player == null or not _anim_player.is_playing()):
 		_tick_procedural_motion()
 
 	# Smooth vertical visual grounding for terrain/stair micro-steps
+	var cur_ground_y: float = global_position.y if is_inside_tree() else position.y
 	if is_nan(_prev_ground_y):
-		_prev_ground_y = global_position.y
+		_prev_ground_y = cur_ground_y
 	else:
-		var dy: float = global_position.y - _prev_ground_y
-		_prev_ground_y = global_position.y
+		var dy: float = cur_ground_y - _prev_ground_y
+		_prev_ground_y = cur_ground_y
 		if absf(dy) > 0.001:
 			if absf(dy) < 1.2:
 				_smooth_visual_y_offset = clampf(_smooth_visual_y_offset - dy, -1.2, 1.2)

@@ -2,7 +2,7 @@
 extends "res://ui/ui/script_window.gd"
 
 @warning_ignore("shadowed_global_identifier")
-static var net = PyModules.find("net")
+static var net: Variant = preload("res://modules/net.gd")
 
 ## The children __LoadScript binds; a layout without one went to exception.Abort.
 const BOUND_CHILDREN = ["ExitButton", "SelectShinnso", "ShinnsooDescription", "ShinsooText",
@@ -54,7 +54,7 @@ func Open():
 
 # introempire.py:36 SelectEmpireWindow.__LoadScript
 func __LoadScript(fileName):
-	var pyScrLoader = ui.PythonScriptLoader.new()
+	var pyScrLoader = ui.UILayoutLoader.new()
 	pyScrLoader.LoadScriptFile(self, fileName)
 
 	for name in BOUND_CHILDREN:

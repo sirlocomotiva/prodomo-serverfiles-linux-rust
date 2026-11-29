@@ -2,7 +2,7 @@
 # Generated from the frozen source by the `ui` port's translator and reviewed by hand; the
 # conventions are godot_client/PORTING.md's: `__mem_func__(f)` and `proxy(o)` are a Callable and
 # the object itself (a Callable keeps no object alive), `apply(f, a)` is `f.callv(a)`, Python 2's
-# int `/` and `%` are `ui._py.div` / `ui._py.mod`, and `__del__` is NOTIFICATION_PREDELETE.
+# int `/` and `%` are `UiUtil.div` / `UiUtil.mod`, and `__del__` is NOTIFICATION_PREDELETE.
 extends "res://ui/ui/window.gd"
 
 const RETURN_STRING = "[ENTER]" # ui.py:1212
@@ -31,7 +31,7 @@ func NewTextLine():
 	line = ui.TextLine_.new()
 	line.SetParent(self)
 	line.SetPosition(0, len(self.lines) * self.LINE_HEIGHT)
-	if (ui._py.eq(self.alignCenter, true)):
+	if (UiUtil.eq(self.alignCenter, true)):
 		line.SetWindowHorizontalAlignCenter()
 		line.SetHorizontalAlignCenter()
 	line.Show()
@@ -60,22 +60,22 @@ func SetText(text):
 	pos = 0
 	newStartPos = 0
 	while (pos < len(text)):
-		line.SetText(ui._py.slice(text, 0, pos + 1))
+		line.SetText(UiUtil.slice(text, 0, pos + 1))
 		newLine = false
 		if (len(text) >= (pos + len(self.RETURN_STRING))):
-			if (ui._py.eq(ui._py.slice(text, pos, pos + len(self.RETURN_STRING)), self.RETURN_STRING)):
+			if (UiUtil.eq(UiUtil.slice(text, pos, pos + len(self.RETURN_STRING)), self.RETURN_STRING)):
 				newLine = true
 				newStartPos = pos + len(self.RETURN_STRING)
-		if (ui._py.eq(newLine, false)) and (pos > 0):
+		if (UiUtil.eq(newLine, false)) and (pos > 0):
 			if (line.GetTextWidth() > self.GetWidth()):
 				newLine = true
 				newStartPos = pos
-		if (ui._py.eq(newLine, true)):
-			line.SetText(ui._py.slice(text, 0, pos))
+		if (UiUtil.eq(newLine, true)):
+			line.SetText(UiUtil.slice(text, 0, pos))
 			line = self.NewTextLine()
-			text = ui._py.slice(text, newStartPos, null)
-			if (ui._py.eq(ui._py.slice(text, 0, 1), " ")):
-				text = ui._py.slice(text, 1, null)
+			text = UiUtil.slice(text, newStartPos, null)
+			if (UiUtil.eq(UiUtil.slice(text, 0, 1), " ")):
+				text = UiUtil.slice(text, 1, null)
 			pos = 0
 		else:
 			pos += 1

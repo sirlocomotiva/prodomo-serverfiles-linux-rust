@@ -6,9 +6,7 @@
 extends "res://ui/ui/window.gd"
 
 @warning_ignore("shadowed_global_identifier")
-static var net = PyModules.find("net")
-@warning_ignore("shadowed_global_identifier")
-static var systemSetting = PyModules.find("systemSetting")
+static var net: Variant = preload("res://modules/net.gd")
 
 const SLOT_COUNT = 4 # introselect.py:27
 const TEXT_COLOR = 0xffd19f9f
@@ -253,7 +251,7 @@ func GetCharacterSlotID(slotIndex):
 func __LoadQuestionDialog(fileName):
 	self.dlgQuestion = ui.ScriptWindow.new()
 
-	var pyScrLoader = ui.PythonScriptLoader.new()
+	var pyScrLoader = ui.UILayoutLoader.new()
 	pyScrLoader.LoadScriptFile(self.dlgQuestion, fileName)
 
 	for name in QUESTION_CHILDREN:
@@ -274,7 +272,7 @@ func __LoadQuestionDialog(fileName):
 # introselect.py:222 SelectCharacterWindow.__LoadBoardDialog
 func __LoadBoardDialog(fileName):
 	self.dlgBoard = ui.ScriptWindow.new()
-	var pyScrLoader = ui.PythonScriptLoader.new()
+	var pyScrLoader = ui.UILayoutLoader.new()
 	pyScrLoader.LoadScriptFile(self.dlgBoard, fileName)
 
 	for name in BOARD_CHILDREN:
@@ -391,7 +389,7 @@ func StartGame():
 	self.startIndex = self.slot
 	self.startReservingTime = app.GetTime()
 	for i in range(SLOT_COUNT):
-		if ui._py.eq(false, chr.HasInstance(i)):
+		if UiUtil.eq(false, chr.HasInstance(i)):
 			continue
 
 		chr.SelectInstance(i)
@@ -697,7 +695,7 @@ func OnUpdate():
 
 		self.GaugeList[i].SetPercentage(self.curGauge[i], 1.0)
 	for i in range(SLOT_COUNT):
-		if ui._py.eq(false, chr.HasInstance(i)):
+		if UiUtil.eq(false, chr.HasInstance(i)):
 			continue
 	if -1 != self.startIndex:
 		if app.GetTime() - self.startReservingTime > 3.0:
@@ -705,9 +703,7 @@ func OnUpdate():
 				var chrSlot = self.stream.GetCharacterSlot()
 				net.DirectEnter(chrSlot)
 				self.openLoadingFlag = true
-				var cleared := PyModules.call_function("chat", "Clear")
-				if not cleared[0]:
-					dbg.TraceError("introSelect.OnUpdate: chat.Clear: %s" % cleared[1])
+				chat.Clear()
 
 
 # introselect.py:612 SelectCharacterWindow.PopupMessage
@@ -738,7 +734,7 @@ func OnPressEscapeKey():
 
 # `localeInfo.<name>.format(*args)`; a format error is written and the text kept.
 static func _Format(name: String, args: Array) -> String:
-	var r := py.format(str(localeInfo.Get(name)), args)
+	var r := UiUtil.format(str(localeInfo.Get(name)), args)
 	if not r[0]:
 		push_error("%s.format: %s" % [name, r[1]])
 		return str(localeInfo.Get(name))

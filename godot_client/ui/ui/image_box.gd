@@ -2,7 +2,7 @@
 # Generated from the frozen source by the `ui` port's translator and reviewed by hand; the
 # conventions are godot_client/PORTING.md's: `__mem_func__(f)` and `proxy(o)` are a Callable and
 # the object itself (a Callable keeps no object alive), `apply(f, a)` is `f.callv(a)`, Python 2's
-# int `/` and `%` are `ui._py.div` / `ui._py.mod`, and `__del__` is NOTIFICATION_PREDELETE.
+# int `/` and `%` are `UiUtil.div` / `UiUtil.mod`, and `__del__` is NOTIFICATION_PREDELETE.
 extends "res://ui/ui/window.gd"
 
 var eventFunc
@@ -24,12 +24,12 @@ func RegisterWindow(layer):
 # ui.py:1718 ImageBox.ImageClear
 func ImageClear():
 	# Defect (latent): `wndMgr.ImageClear` is not in the C++ method table (PythonWindowManagerModule.cpp:2925-3166); Python raised AttributeError here.
-	wndMgr.ImageClear(self.hWnd)
+	dbg.TraceError("Defect (latent): wndMgr.ImageClear undefined in Reference client")
 
 # ui.py:1721 ImageBox.LoadImageInstance
-func LoadImageInstance(image):
+func LoadImageInstance(_image):
 	# Defect (latent): `wndMgr.LoadImageInstance` is not in the C++ method table (PythonWindowManagerModule.cpp:2925-3166); Python raised AttributeError here.
-	wndMgr.LoadImageInstance(self.hWnd, image)
+	dbg.TraceError("Defect (latent): wndMgr.LoadImageInstance undefined in Reference client")
 
 # ui.py:1724 ImageBox.LoadImage
 func LoadImage(imageName):

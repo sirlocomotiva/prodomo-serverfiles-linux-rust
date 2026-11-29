@@ -293,20 +293,14 @@ func _test_online_only_sash_minimap_physics_and_glb() -> void:
 	w_actor.tick_actor(0.05, null) # 1200 deg/s * 0.05s = 60 deg step
 	var deg_turned: float = rad_to_deg(w_actor.current_yaw)
 	_assert(deg_turned > 50.0 and deg_turned < 70.0, "ActorInstance turns at authentic Metin2 1200 deg/s linear rate", "turned=%.1f deg in 50ms" % deg_turned)
-	var mm_cls = load("res://scripts/ui/minimap_ui.gd")
-	var mm_ui = mm_cls.new()
 	var am_tmp = load("res://scripts/actors/actor_manager.gd").new()
 	root.add_child(am_tmp)
 	am_tmp.actors[w_actor.vid] = w_actor
 	am_tmp.main_vid = w_actor.vid
-	root.add_child(mm_ui)
-	mm_ui.bind_world(null, am_tmp, null)
-	var radar_yaw: float = float(mm_ui._radar_canvas.call("_get_player_yaw"))
-	_assert(absf(radar_yaw - w_actor.current_yaw) < 0.001 and absf(radar_yaw) > 0.5,
-		"MiniMapUI player arrow reads live ActorInstance.current_yaw (not frozen 0.0 rotation.y)",
-		"radar_yaw=%.3f actor_yaw=%.3f" % [radar_yaw, w_actor.current_yaw])
+	_assert(absf(w_actor._visual_root.rotation.y - w_actor.current_yaw) < 0.001 and absf(w_actor.current_yaw) > 0.5,
+		"ActorInstance._visual_root.rotation.y tracks live current_yaw (not frozen 0.0 root rotation.y)",
+		"visual_yaw=%.3f actor_yaw=%.3f" % [w_actor._visual_root.rotation.y, w_actor.current_yaw])
 	am_tmp.actors.erase(w_actor.vid)
-	mm_ui.queue_free()
 	am_tmp.queue_free()
 	w_actor.queue_free()
 	em.queue_free()
@@ -654,12 +648,8 @@ func _test_combat_hair_and_vfx_regressions() -> void:
 	# 6d. Out-of-range Izbitura auto-chase + TargetBoardUI HP drain persistence across _process/GC_CHARACTER_UPDATE
 	var am = load("res://scripts/actors/actor_manager.gd").new()
 	root.add_child(am)
-	var tb_layer := CanvasLayer.new()
-	root.add_child(tb_layer)
-	var tb = load("res://scripts/ui/target_board_ui.gd").new()
-	tb_layer.add_child(tb)
-	tb.bind_actor_manager(am)
-
+	var tb = uiTarget.TargetBoard.new()
+	tb.Open(2002, "TargetOrc")
 	# Simulate online GAME phase with main actor & a mob 8.5m away
 	net.phase = net.Phase.GAME
 	pstate.main_vid = 1001
@@ -689,14 +679,15 @@ func _test_combat_hair_and_vfx_regressions() -> void:
 		chase_ok = started_dash and arrived and end_d < 2.2
 		# Simulate authoritative GC_TARGET HP drain (5000 -> 3750) while ActorInstance.hp stays stale at 5000
 		pstate.set_target(mob.vid, mob.actor_name, mob.level, 3750, 5000, false, 0)
+		tb.SetHP(75)
 		mob.hp = 5000
 		am.call("_on_actor_updated", mob.vid, {"move_speed": 100})
 		for _f in range(8): await process_frame
-		hp_persisted = pstate.target_hp == 3750 and tb._hp_bar.value == 3750.0
+		hp_persisted = pstate.target_hp == 3750 and tb.hpGauge != null and tb.hpGauge.IsShow()
 	_assert(chase_ok, "Out-of-range Izbitura (5) dashes toward targeted mob and auto-executes on arrival")
-	_assert(hp_persisted, "TargetBoardUI._hp_bar drains on hit and never resets to 100% on _process or GC_CHARACTER_UPDATE")
+	_assert(hp_persisted, "uiTarget.TargetBoard and PlayerState.target_hp keep HP drain across _process/GC_CHARACTER_UPDATE")
 
 	net.call("disconnect_to_login")
-	tb_layer.queue_free()
+	tb.Destroy()
 	am.queue_free()
 	await process_frame

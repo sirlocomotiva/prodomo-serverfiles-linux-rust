@@ -3667,11 +3667,11 @@ func ServerCommand(c_szCommand: String) -> void:
 		return
 	if m_apoPhaseWnd[PHASE_WINDOW_GAME] != null:
 		var handled: Variant = _CallPhaseWndObj(m_apoPhaseWnd[PHASE_WINDOW_GAME], "BINARY_ServerCommand_Run", [c_szCommand])
-		if bool(handled):
+		if handled:
 			return
 	elif m_poSerCommandParserWnd != null:
 		var handled: Variant = _CallPhaseWndObj(m_poSerCommandParserWnd, "BINARY_ServerCommand_Run", [c_szCommand])
-		if bool(handled):
+		if handled:
 			return
 	var tokens := _SplitCommandTokens(c_szCommand)
 	if tokens.is_empty():

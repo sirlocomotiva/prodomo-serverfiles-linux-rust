@@ -2,7 +2,7 @@
 # Generated from the frozen source by the `ui` port's translator and reviewed by hand; the
 # conventions are godot_client/PORTING.md's: `__mem_func__(f)` and `proxy(o)` are a Callable and
 # the object itself (a Callable keeps no object alive), `apply(f, a)` is `f.callv(a)`, Python 2's
-# int `/` and `%` are `ui._py.div` / `ui._py.mod`, and `__del__` is NOTIFICATION_PREDELETE.
+# int `/` and `%` are `UiUtil.div` / `UiUtil.mod`, and `__del__` is NOTIFICATION_PREDELETE.
 extends "res://ui/ui/window.gd"
 
 var textRules
@@ -79,7 +79,7 @@ func Refresh():
 	var childText
 	var textType
 	textRules = self.textRules
-	if (ui._py.eq(textRules["text"], "")):
+	if (UiUtil.eq(textRules["text"], "")):
 		return null
 	self.children = []
 	outline = textRules["outline"]
@@ -99,11 +99,11 @@ func Refresh():
 		childText.SetParent(self)
 		childText.AddFlag("not_pick")
 		childText.SetPosition(xPosition, yPosition)
-		if (not ui._py.eq(fontName, "")):
+		if (not UiUtil.eq(fontName, "")):
 			childText.SetFontName(fontName)
-		if (not ui._py.eq(hexColor, 0)):
+		if (not UiUtil.eq(hexColor, 0)):
 			childText.SetPackedFontColor(hexColor)
-		if (not ui._py.eq(fontColor, 0)):
+		if (not UiUtil.eq(fontColor, 0)):
 			Callable(childText, "SetFontColor").callv(fontColor)
 		if outline:
 			childText.SetOutline()

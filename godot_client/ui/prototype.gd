@@ -8,6 +8,7 @@ extends RefCounted
 ## and CWindowManager hold WeakRefs to the mouse handler).
 static var mouseController: Object = null
 static var mainStream: Object = null
+static var serverCommandParser: Variant = null
 static var last_error: String = ""
 
 
@@ -49,46 +50,41 @@ class _FallbackMouseController:
 
 
 static func _ResolveMouseController() -> Object:
-	var mod: Variant = PyModules.find("mouseModule")
-	if mod != null:
-		var ctrl_res: Array = PyModules.getattr("mouseModule", "mouseController")
-		if bool(ctrl_res[0]) and ctrl_res[1] is Object:
-			return ctrl_res[1] as Object
+	if mouseModule.mouseController != null:
+		return mouseModule.mouseController
 	return _FallbackMouseController.new()
 
 
 # prototype.py:15-52 StartApp: everything up to (but not entering) app.Loop(), so both
 # Godot scenes (_process-driven) and headless tests can boot cleanly without blocking.
-# Loads UI modules lazily at runtime so `--script` tests compiling before autoloads do not
-# trigger localeInfo._import() before VFS is ready.
 static func StartApp() -> Object:
 	last_error = ""
 
 	# prototype.py:15-17
-	var paste_res: Array = PyModules.getattr("constInfo", "ENABLE_PASTE_FEATURE")
-	if bool(paste_res[0]) and bool(paste_res[1]):
-		PyModules.call_function("ui", "EnablePaste", [true])
+	if bool(constInfo.ENABLE_PASTE_FEATURE):
+		ui.EnablePaste(true)
+	var def_font: Variant = localeInfo.Get("UI_DEF_FONT")
+	if def_font is String and not (def_font as String).is_empty():
+		app.SetDefaultFontName(def_font)
 
 	# prototype.py:20
-	PyModules.call_function("musicInfo", "LoadLastPlayFieldMusic", [])
+	musicInfo.LoadLastPlayFieldMusic()
 
 	# prototype.py:22-24
-	var hair_res: Array = PyModules.getattr("constInfo", "HAIR_COLOR_ENABLE")
-	var armor_res: Array = PyModules.getattr("constInfo", "ARMOR_SPECULAR_ENABLE")
-	var weapon_res: Array = PyModules.getattr("constInfo", "WEAPON_SPECULAR_ENABLE")
-	app.SetHairColorEnable(int(hair_res[1]) if bool(hair_res[0]) else 1)
-	app.SetArmorSpecularEnable(int(armor_res[1]) if bool(armor_res[0]) else 1)
-	app.SetWeaponSpecularEnable(int(weapon_res[1]) if bool(weapon_res[0]) else 1)
+	app.SetHairColorEnable(int(constInfo.HAIR_COLOR_ENABLE))
+	app.SetArmorSpecularEnable(int(constInfo.ARMOR_SPECULAR_ENABLE))
+	app.SetWeaponSpecularEnable(int(constInfo.WEAPON_SPECULAR_ENABLE))
 
 	# prototype.py:26-28
 	mouseController = _ResolveMouseController()
 	app.SetMouseHandler(mouseController)
 	wndMgr.SetMouseHandler(mouseController)
+	serverCommandParser = load("res://ui/serverCommandParser.gd")
 	wndMgr.SetScreenSize(systemSetting.GetWidth(), systemSetting.GetHeight())
 
 	# prototype.py:30-38
-	var title_res: Array = PyModules.getattr("localeInfo", "APP_TITLE")
-	var app_title: String = String(title_res[1]) if bool(title_res[0]) else CPythonApplication.APP_TITLE
+	var title_val: Variant = localeInfo.Get("APP_TITLE")
+	var app_title: String = String(title_val) if (title_val is String and not (title_val as String).is_empty()) else CPythonApplication.APP_TITLE
 	var err := app.Create(app_title, systemSetting.GetWidth(), systemSetting.GetHeight(), 1)
 	if not err.is_empty():
 		last_error = err

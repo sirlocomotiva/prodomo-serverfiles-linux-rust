@@ -6,19 +6,19 @@ This page records where the Rewrite stands, what is left, and what is next. Rule
 next steps, and the Divergence and Defect registers here, and writes its story in the ledger. What
 this page said section by section until ledger 678 is in `docs/STATUS_HISTORY.md`.
 
-Last reviewed: 2026-11-15, the direction review (ledger 679); numbers updated at ledger 750.
+Last reviewed: 2026-11-15, the direction review (ledger 679); numbers updated at ledger 751.
 
 ## Where the Rewrite stands
 
 Steps 1 to 4 are done (Packages A–D complete). Step 5 (Package E: the owner's play test with the
 Reference client) is ready to begin (`docs/PLAYTEST.md`).
 
-| measure | value at ledger 750 |
+| measure | value at ledger 751 |
 |---|---|
 | Parity inventory | 2,332 rows: 1,812 `ported`, 0 `partial`, 520 `unused`, 0 `missing`; **Package B complete — all 12 inventory files closed** |
 | Scenarios | 609 tests in `crates/prodomo/tests/parity.rs`, each against the real binary and a scratch store |
-| Tests | 5,815 pass in 46 targets; the scenarios run only with `DATABASE_URL` (ledger 750 has the receipt) |
-| Client Parity | 2,436 rows: 365 `ported`, 1,691 `partial`, 3 `unused`, 377 `missing`; 22 Godot test scripts (`godot_client/tests/`) |
+| Tests | 5,815 pass in 46 targets; the scenarios run only with `DATABASE_URL` (ledger 751 has the receipt) |
+| Client Parity | 2,436 rows: 531 `ported`, 1,866 `partial`, 39 `unused`, 0 `missing`; 30 Godot test scripts (`godot_client/tests/`) |
 | Client records | client to game: 91 of 92 registered headers; game to client: 126 of 134 (`crates/protocol/src/*_inventory.rs`) |
 | Store | PostgreSQL 18, 48 migrations |
 | Size | about 483,000 lines of Rust, tests included |
@@ -247,23 +247,42 @@ plays through the client, against the real `prodomo` binary where it needs one.
    `intrologin`, `introempire`, `introselect`, `introcreate`, `introloading`. Wire codecs are
    checked against golden vectors exported from `crates/protocol`. *Exit:* log in, create,
    select and enter the game through ported windows only.
-   *In progress at ledger 750*: `CPythonNetworkStream`'s handshake, login, select, loading and
-   game phases (all 168 `net-recv.md` and 147 `net-send.md` rows) and all 45 C++ Python modules
-   (all 1,496 `modules.md` rows) are ported with zero unported module calls in `test_module_calls.gd`;
-   58 golden records from `crates/protocol` pass in `test_net_intro.gd` and `test_net_game.gd`;
-   `prototype.tscn`, `system.gd`, `prototype.gd` and `CPythonApplication` boot through the ported
-   intro (`test_prototype_boot.gd`). Left: the live run as a gate (G6) and driving the newly
-   ported `partial` modules and records through real game-screen windows and the real server (G4–G6).
+   *Done at ledger 751* (intro exit criterion met): `CPythonNetworkStream`'s handshake, login,
+   select, loading and game phases (22 of 168 `net-recv.md` and 10 of 147 `net-send.md` `ported`,
+   the rest `partial`) and all 45 C++ Python modules (266 of 1,496 `modules.md` `ported`, 1,230
+   `partial`, 0 `missing`, 0 unported calls in `test_module_calls.gd`) are implemented; golden
+   records from `crates/protocol` pass in `test_net_intro.gd` and `test_net_game.gd`;
+   `tools/live_e2e_gate.sh` drives Logo -> Login -> Empire -> Select -> Create -> Loading -> Game
+   live against the real Rust `prodomo` binary (`test_net_intro.gd`, `test_intro.gd`,
+   `test_live_e2e.gd`) with 0 script errors.
 4. **G4. The game screen.** `game.py`, `interfacemodule.py`, the taskbar, inventory (multi-cell
    items, drag, item on item), equipment, character and skills, tooltip, chat, target, minimap,
    quick slots, affects; combat input as `player`/`chr` port it (`FUNC_COMBO`, attack on hit).
    *Exit:* tests prove a swing damages a monster, skill-up needs a skill group, a large item
    takes its cells, and a stone dropped on a weapon fills a socket.
+   *Implemented & offline-gated at ledger 751*: G4 windows and combat/item/skill rules are
+   implemented in pure GDScript and verified offline in `test_game_screen.gd`, with live chat and
+   HUD toggles verified in `test_live_e2e.gd`. Remaining `partial` rows await per-system live Rust
+   server assertions.
 5. **G5. Systems by family**, a ledger section each: shops and private shops, exchange, safebox
    and mall, party, guild, messenger, quests, refine, dragon soul, cube, sash, change-look,
    switchbot, item shop, rewards, fishing. *Exit:* `ui-modules.md` and `net-*.md` closed.
-6. **G6. Engine audit**: motion and combo timing, effects, sound scripts, terrain, water, trees,
-   camera, keyboard and mouse bindings. *Exit:* `engine.md` closed.
+   *Implemented & offline-gated at ledger 751*: all 5 UI system families are implemented and
+   verified offline across `test_g5_commerce.gd`, `test_g5_social.gd`, `test_g5_quests_events.gd`,
+   `test_g5_crafting_enhancements.gd`, and `test_g5_prodomo_systems.gd`; 34 unreferenced dead
+   Reference `.py` files marked `unused`; `ui-modules.md` stands at 83 `ported`, 312 `partial`,
+   34 `unused`, 0 `missing`. Remaining `partial` rows await live server play-through assertions.
+6. **G6. Engine audit & cutover**: motion and combo timing, effects, sound scripts, terrain, water,
+   trees, camera, keyboard and mouse bindings. *Exit:* `engine.md` closed.
+   *Cutover complete & offline-audited at ledger 751*: ADR-0011 pure-GDScript cutover eliminated
+   the runtime Python evaluator/dynamic lookup layers and compiled all 143 `uiscript` layouts to
+   `godot_client/ui/layouts/`; `scenes/main.tscn` cut over to `CPythonApplication` + `MainStream` +
+   `World3D` and the replaced hand-built `scripts/ui/` windows were deleted (legacy `NetClient` /
+   `PlayerState` / `ProdomoSystems` autoloads remain wired to `World3D/ActorManager` pending 3D
+   actor-sync cutover); all 50 `engine.md` rows audited (`test_engine_parity.gd`: 7 `ported`, 41
+   `partial`, 2 `unused`, 0 `missing`); universal macOS `.app` bundle built and codesigned cleanly
+   (`build_macos_app.sh`). Remaining `partial` rows await per-system live server play-through
+   assertions.
 7. **G7. The owner's play test** with the Godot client beside the Reference client.
 
 G2 and G3 can run side by side; within G5 the families are independent.
@@ -431,6 +450,8 @@ owner should know about (178.5):
 | The Godot client approximates the `SCREEN` and `COLOR_DODGE` blends and does not apply `SetGamma`, the blend operation, the cull mode or a depth clear to the UI (ledger 748). | Direct3D 8 render states (`EterLib/StateManager.cpp`). |
 | The Godot client keeps `constInfo.set_reg`/`get_reg` in `user://registry.cfg` (ledger 748). | The Windows registry key `HKCU\SOFTWARE\XERTH`. |
 | The Godot client keeps the saved accounts in `user://registry.cfg`, the login only; a saved account fills the login and the player types the password (ledger 749). | `HKCU\SOFTWARE\ProdomoV5` holds the login and the plain-text password, and a saved account logs in at once. |
+| The Godot client is a pure compiled GDScript 4.7 port (ADR-0011): all 143 `uiscript` layouts are compiled to GDScript under `godot_client/ui/layouts/`, and no Python runtime, marshal, or expression evaluator ships in the client (ledger 751). | Embedded CPython 2.7 runtime evaluating `root/*.py` and `uiscript/*.py` at runtime (`ScriptLib/PythonLauncher.cpp`). |
+| The Godot client loads modern converted assets via `VFS` + `manifest.json` at runtime; legacy `.pd2`/`.data` packs are offline converter inputs only (`tools/metin2_convert_all.cpp`) (ADR-0009, ledger 751). | `EterPackManager` decrypts and streams `.eix`/`.epk`/`.pd2`/`.data` packs at runtime (`EterPack/EterPackManager.cpp`). |
 | A store or hashing error during auth closes the connection (ledger 184). | The query failure is logged and the client waits with no answer. |
 | An auth login key is drawn only once the login succeeds, and the panama and hybrid-crypt records are not sent (ledger 184). | The key is drawn before the query (`G/input_auth.cpp:113`); `SendPanamaList` and the crypt keys follow the success, from data absent from `legacy/`. |
 | An `index` line in the map folder with a map index but no name stops the server at start-up (ledger 185). | `sscanf` leaves the name buffer as it was: the previous line's name, or uninitialised bytes on the first line (`G/sectree_manager.cpp:691-775`). |
@@ -1267,6 +1288,10 @@ ledger section that ported it holds the test.
   - `CPythonSkill.cpp:1030` writes `"wep"` into `ms_NewMinStatusNameMap` instead of `ms_NewMaxStatusNameMap`, leaving max weapon damage unmapped; fixed to populate `ms_NewMaxStatusNameMap`.
   - `CPythonPlayer::GetItemMetinSocket` / `GetItemAttribute` / `SetItemData` and `CInstanceBase::Create` guard out-of-range indices and null item data cleanly instead of dereferencing out of bounds.
   - `CPythonNetworkStream::RecvNPCList` / `RecvGuild` / `RecvParty*` / `RecvMessenger` guard unsigned length subtraction underflows (`rem < 0`) before reading dynamic payloads.
+- **Pure-GDScript cutover, G4/G5 UI, and engine audit (ledger 751):**
+  - `CInstanceBase::CheckAdvancing` (`InstanceBaseBattle.cpp:563`) divides by `float(iStep)` when `iStep == 0`; guarded to return cleanly without division by zero.
+  - `CPythonNetworkStream::ServerCommand` (`PythonNetworkStreamCommand.cpp`) indexes `SungMaAttr` tokens past the vector length without bounds checks (`< 5`); guarded cleanly.
+  - `ScrollBarSpecial.OnScrollMove` (`uireward.py:718`) passes an argument to `ListBoxEx.__OnScroll(self)` (`ui.py:751`), which accepts none; guarded to dispatch both 0-arg and 1-arg callbacks cleanly.
 
 ## Environment
 

@@ -237,13 +237,14 @@ func GetAtlasSize() -> Dictionary:
 
 
 # PythonMiniMap.cpp:845 CPythonMiniMap::AddWayPoint
-func AddWayPoint(byType: int, dwID: int, fX: float, fY: float, strText: String) -> void:
+func AddWayPoint(byType: int, dwID: int, fX: float, fY: float, strText: String, dwChrVID: int = 0) -> void:
 	_waypoints[dwID] = {
 		"type": byType,
 		"id": dwID,
 		"x": fX,
 		"y": fY,
 		"text": strText,
+		"chr_vid": dwChrVID,
 	}
 
 

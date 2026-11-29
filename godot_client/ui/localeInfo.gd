@@ -1,27 +1,26 @@
 class_name localeInfo
-## Port of the parts of `client/root/localeinfo.py` that the layout files and
-## `ui.PythonScriptLoader` use: the module-level statements up to the locale file's load
-## (`localeinfo.py:1-290`), the locale predicates (`IsEUROPE`, `IsARABIC`, ...), the locale-file
-## loader with its text functions (`SNA`, `SA`, `SAN`, `SAA`), and the money formatting of the
-## branch the release takes (`NumberToMoneyString`, `localeinfo.py:1050`).
-##
-## Not ported yet: `LoadLocaleData`, the time and number helpers after line 290 other than the
-## money ones, and the module-level tables after the locale file's load (`dictSingleWord`,
-## `GUILDWAR_*_DESCLIST`, `MINIMAP_ZONE_NAME_DICT`, `JOBINFO_*`, the error dicts, ...). In the
-## original a locale entry those tables name and the file lacks fails the import; here it does
-## not until they are ported.
-##
-## The module's namespace is built at the first use, as `import localeInfo` builds it, and
-## `localeInfo.getattr("NAME")` reads it, as Python's `getattr(localeInfo, "NAME")` would.
-## `app` and `constInfo` are reached through `PyModules` by name.
+## Port of `client/root/localeinfo.py` (ADR-0011): module-level locale predicates, locale file
+## loader with text formatters (`SNA`, `SA`, `SAN`, `SAA`), money/time helpers, and tables.
+## `app`, `dbg`, and `constInfo` are called directly as GDScript `class_name` modules.
 
 const _TEXT_FUNCTIONS: Array[String] = ["SA", "SNA", "SAA", "SAN"]
 ## The functions `getattr` hands out as attributes.
 const _FUNCTIONS: Array[String] = [
 	"IsYMIR", "IsJAPAN", "IsENGLISH", "IsHONGKONG", "IsTAIWAN", "IsNEWCIBN", "IsCIBN10",
 	"IsEUROPE", "IsCANADA", "IsBRAZIL", "IsVIETNAM", "IsSINGAPORE", "IsARABIC", "IsWE_KOREA",
-	"IsCHEONMA", "SNA", "SA", "SAN", "SAA", "LoadLocaleFile", "NumberToMoneyString",
-	"MoneyFormat", "NumberToString2", "NumberToString", "NumberToSecondaryCoinString",
+	"IsCHEONMA", "LoadLocaleData", "SNA", "SA", "SAN", "SAA", "LoadLocaleFile",
+	"GetAuxiliaryWordType", "CutMoneyString", "SecondToDHM", "SecondToHM",
+	"GetAlignmentTitleName", "NumberToShopEXP", "GetLetterImageName",
+	"GetLetterOpenImageName", "GetLetterCloseImageName",
+	"DO_YOU_SELL_ITEM", "DO_YOU_BUY_ITEM", "REFINE_FAILURE_CAN_NOT_ATTACH",
+	"REFINE_FAILURE_NO_SOCKET", "REFINE_FAILURE_NO_GOLD_SOCKET",
+	"HOW_MANY_ITEM_DO_YOU_DROP", "FISHING_NOTIFY", "FISHING_SUCCESS",
+	"NumberToMoneyString", "MoneyFormat", "NumberToString2", "NumberToString",
+	"NumberToSecondaryCoinString", "NumberToDecimalStringQuickSell",
+	"GetVariableValue", "GetVariableName", "FormatTime", "FormatTimeSec",
+	"SecondToDHMSNew", "SecondToDHMSGift", "NewFormatTime", "NumberWithPoint",
+	"SecondToDHMS", "NumberToMoneyStringNEW",
+	"GetFullDateFormat", "GetDateFormat", "NumberToMoneyStringNoUnit",
 ]
 ## The branch of `localeinfo.py:730-1077` whose functions are ported.
 const _EUROPE_BRANCH := "EUROPE"
@@ -93,6 +92,9 @@ static func reload() -> void:
 static func _import() -> bool:
 	if _imported:
 		return _import_error.is_empty()
+	var _tree := Engine.get_main_loop() as SceneTree
+	if _tree == null or _tree.root == null or _tree.root.get_node_or_null("VFS") == null:
+		return false
 	_imported = true
 	var m := _module
 	var codepage: Variant = _app_call("GetDefaultCodePage")
@@ -161,21 +163,21 @@ static func _import() -> bool:
 	if IsEUROPE() and IsBRAZIL():
 		m["FN_GM_MARK"] = "locale/common/effect/gm.mse"
 		m["LOCALE_FILE_NAME"] = "locale/locale_game/%s.txt" % locale_name
-		PyModules.setattr("constInfo", "IN_GAME_SHOP_ENABLE", 0)
+		constInfo.IN_GAME_SHOP_ENABLE = 0
 	elif IsSINGAPORE():
 		m["FN_GM_MARK"] = "locale/common/effect/gm.mse"
 		m["LOCALE_FILE_NAME"] = "%s/locale_game.txt" % locale_path
-		PyModules.setattr("constInfo", "IN_GAME_SHOP_ENABLE", 0)
+		constInfo.IN_GAME_SHOP_ENABLE = 0
 	elif IsNEWCIBN():
 		m["APP_TITLE"] = _text(_APP_TITLE_NEWCIBN_BYTES, codepage)
 		m["FN_GM_MARK"] = "locale/common/effect/gm.mse"
 		m["LOCALE_FILE_NAME"] = "%s/locale_game.txt" % locale_path
-		PyModules.setattr("constInfo", "IN_GAME_SHOP_ENABLE", 1)
+		constInfo.IN_GAME_SHOP_ENABLE = 1
 	elif IsTAIWAN():
 		m["APP_TITLE"] = _text(_APP_TITLE_TAIWAN_BYTES, codepage)
 		m["FN_GM_MARK"] = "locale/common/effect/gm.mse"
 		m["LOCALE_FILE_NAME"] = "%s/locale_game.txt" % locale_path
-		PyModules.setattr("constInfo", "IN_GAME_SHOP_ENABLE", 1)
+		constInfo.IN_GAME_SHOP_ENABLE = 1
 	else:
 		m["FN_GM_MARK"] = "locale/common/effect/gm.mse"
 		m["LOCALE_FILE_NAME"] = "locale/locale_game/%s.txt" % locale_name
@@ -190,7 +192,7 @@ static func _import() -> bool:
 			"pl": "PL", "en": "EN", "de": "DE", "ro": "RO", "tr": "TR", "cz": "CZ", "hu": "HU",
 			"es": "ES", "pt": "PT", "it": "IT",
 		}
-		PyModules.setattr("constInfo", "IN_GAME_SHOP_ENABLE", 1)
+		constInfo.IN_GAME_SHOP_ENABLE = 1
 
 	if not LoadLocaleFile(m["LOCALE_FILE_NAME"], m):
 		_import_error = "loading %s failed" % m["LOCALE_FILE_NAME"]
@@ -209,8 +211,183 @@ static func _import() -> bool:
 		_branch = _EUROPE_BRANCH
 	else:
 		_branch = "none"
+
+	_init_tables(m)
 	return true
 
+
+# localeinfo.py:294-722: module-level tables built after LoadLocaleFile.
+static func _init_tables(m: Dictionary) -> void:
+	m["dictSingleWord"] = {
+		"m": 1, "n": 1, "r": 1, "M": 1, "N": 1, "R": 1, "l": 1, "L": 1,
+		"1": 1, "3": 1, "6": 1, "7": 1, "8": 1, "0": 1,
+	}
+	m["dictDoubleWord"] = {}
+	m["locale"] = {}
+	m["OPTION_PVPMODE_MESSAGE_DICT"] = {
+		0: m.get("PVP_MODE_NORMAL", ""),
+		1: m.get("PVP_MODE_REVENGE", ""),
+		2: m.get("PVP_MODE_KILL", ""),
+		3: m.get("PVP_MODE_PROTECT", ""),
+		4: m.get("PVP_MODE_GUILD", ""),
+	}
+	m["error"] = {
+		"CREATE_WINDOW": m.get("GAME_INIT_ERROR_MAIN_WINDOW", ""),
+		"CREATE_CURSOR": m.get("GAME_INIT_ERROR_CURSOR", ""),
+		"CREATE_NETWORK": m.get("GAME_INIT_ERROR_NETWORK", ""),
+		"CREATE_ITEM_PROTO": m.get("GAME_INIT_ERROR_ITEM_PROTO", ""),
+		"CREATE_MOB_PROTO": m.get("GAME_INIT_ERROR_MOB_PROTO", ""),
+		"CREATE_NO_DIRECTX": m.get("GAME_INIT_ERROR_DIRECTX", ""),
+		"CREATE_DEVICE": m.get("GAME_INIT_ERROR_GRAPHICS_NOT_EXIST", ""),
+		"CREATE_NO_APPROPRIATE_DEVICE": m.get("GAME_INIT_ERROR_GRAPHICS_BAD_PERFORMANCE", ""),
+		"CREATE_FORMAT": m.get("GAME_INIT_ERROR_GRAPHICS_NOT_SUPPORT_32BIT", ""),
+		"NO_ERROR": "",
+	}
+	m["GUILDWAR_NORMAL_DESCLIST"] = [
+		m.get("GUILD_WAR_USE_NORMAL_MAP", ""),
+		m.get("GUILD_WAR_LIMIT_30MIN", ""),
+		m.get("GUILD_WAR_WIN_CHECK_SCORE", ""),
+	]
+	m["GUILDWAR_WARP_DESCLIST"] = [
+		m.get("GUILD_WAR_USE_BATTLE_MAP", ""),
+		m.get("GUILD_WAR_WIN_WIPE_OUT_GUILD", ""),
+		m.get("GUILD_WAR_REWARD_POTION", ""),
+	]
+	m["GUILDWAR_CTF_DESCLIST"] = [
+		m.get("GUILD_WAR_USE_BATTLE_MAP", ""),
+		m.get("GUILD_WAR_WIN_TAKE_AWAY_FLAG1", ""),
+		m.get("GUILD_WAR_WIN_TAKE_AWAY_FLAG2", ""),
+		m.get("GUILD_WAR_REWARD_POTION", ""),
+	]
+	m["MINIMAP_ZONE_NAME_DICT"] = {
+		"metin2_map_a1": m.get("MAP_A1", ""),
+		"map_a2": m.get("MAP_A2", ""),
+		"metin2_map_a3": m.get("MAP_A3", ""),
+		"metin2_map_b1": m.get("MAP_B1", ""),
+		"map_b2": m.get("MAP_B2", ""),
+		"metin2_map_b3": m.get("MAP_B3", ""),
+		"metin2_map_c1": m.get("MAP_C1", ""),
+		"map_c2": m.get("MAP_C2", ""),
+		"metin2_map_c3": m.get("MAP_C3", ""),
+		"map_n_snowm_01": m.get("MAP_SNOW", ""),
+		"metin2_map_n_flame_01": m.get("MAP_FLAME", ""),
+		"metin2_map_n_desert_01": m.get("MAP_DESERT", ""),
+		"metin2_map_milgyo": m.get("MAP_TEMPLE", ""),
+		"metin2_map_spiderdungeon": m.get("MAP_SPIDER", ""),
+		"metin2_map_deviltower1": m.get("MAP_SKELTOWER", ""),
+		"metin2_map_guild_01": m.get("MAP_AG", ""),
+		"metin2_map_guild_02": m.get("MAP_BG", ""),
+		"metin2_map_guild_03": m.get("MAP_CG", ""),
+		"metin2_map_trent": m.get("MAP_TREE", ""),
+		"metin2_map_trent02": m.get("MAP_TREE2", ""),
+		"season1/metin2_map_WL_01": m.get("MAP_WL", ""),
+		"season1/metin2_map_nusluck01": m.get("MAP_NUSLUCK", ""),
+		"Metin2_map_CapeDragonHead": m.get("MAP_CAPE", ""),
+		"metin2_map_Mt_Thunder": m.get("MAP_THUNDER", ""),
+		"metin2_map_dawnmistwood": m.get("MAP_DAWN", ""),
+		"metin2_map_BayBlackSand": m.get("MAP_BAY", ""),
+	}
+	m["JOBINFO_TITLE"] = [
+		[m.get("JOB_WARRIOR0", ""), m.get("JOB_WARRIOR1", ""), m.get("JOB_WARRIOR2", "")],
+		[m.get("JOB_ASSASSIN0", ""), m.get("JOB_ASSASSIN1", ""), m.get("JOB_ASSASSIN2", "")],
+		[m.get("JOB_SURA0", ""), m.get("JOB_SURA1", ""), m.get("JOB_SURA2", "")],
+		[m.get("JOB_SHAMAN0", ""), m.get("JOB_SHAMAN1", ""), m.get("JOB_SHAMAN2", "")],
+	]
+	m["JOBINFO_DATA_LIST"] = [[[], [], []], [[], [], []], [[], [], []], [[], [], []]]
+	m["WHISPER_ERROR"] = {
+		1: m.get("CANNOT_WHISPER_NOT_LOGON", ""),
+		2: m.get("CANNOT_WHISPER_DEST_REFUSE", ""),
+		3: m.get("CANNOT_WHISPER_SELF_REFUSE", ""),
+	}
+	m["NOTIFY_MESSAGE"] = {
+		"CANNOT_EQUIP_SHOP": m.get("CANNOT_EQUIP_IN_SHOP", ""),
+		"CANNOT_EQUIP_EXCHANGE": m.get("CANNOT_EQUIP_IN_EXCHANGE", ""),
+	}
+	m["ATTACK_ERROR_TAIL_DICT"] = {
+		"IN_SAFE": m.get("CANNOT_ATTACK_SELF_IN_SAFE", ""),
+		"DEST_IN_SAFE": m.get("CANNOT_ATTACK_DEST_IN_SAFE", ""),
+	}
+	m["SHOT_ERROR_TAIL_DICT"] = {
+		"EMPTY_ARROW": m.get("CANNOT_SHOOT_EMPTY_ARROW", ""),
+		"IN_SAFE": m.get("CANNOT_SHOOT_SELF_IN_SAFE", ""),
+		"DEST_IN_SAFE": m.get("CANNOT_SHOOT_DEST_IN_SAFE", ""),
+	}
+	m["USE_SKILL_ERROR_TAIL_DICT"] = {
+		"IN_SAFE": m.get("CANNOT_SKILL_SELF_IN_SAFE", ""),
+		"NEED_TARGET": m.get("CANNOT_SKILL_NEED_TARGET", ""),
+		"NEED_EMPTY_BOTTLE": m.get("CANNOT_SKILL_NEED_EMPTY_BOTTLE", ""),
+		"NEED_POISON_BOTTLE": m.get("CANNOT_SKILL_NEED_POISON_BOTTLE", ""),
+		"REMOVE_FISHING_ROD": m.get("CANNOT_SKILL_REMOVE_FISHING_ROD", ""),
+		"NOT_YET_LEARN": m.get("CANNOT_SKILL_NOT_YET_LEARN", ""),
+		"NOT_MATCHABLE_WEAPON": m.get("CANNOT_SKILL_NOT_MATCHABLE_WEAPON", ""),
+		"WAIT_COOLTIME": m.get("CANNOT_SKILL_WAIT_COOLTIME", ""),
+		"NOT_ENOUGH_HP": m.get("CANNOT_SKILL_NOT_ENOUGH_HP", ""),
+		"NOT_ENOUGH_SP": m.get("CANNOT_SKILL_NOT_ENOUGH_SP", ""),
+		"CANNOT_USE_SELF": m.get("CANNOT_SKILL_USE_SELF", ""),
+		"ONLY_FOR_ALLIANCE": m.get("CANNOT_SKILL_ONLY_FOR_ALLIANCE", ""),
+		"CANNOT_ATTACK_ENEMY_IN_SAFE_AREA": m.get("CANNOT_SKILL_DEST_IN_SAFE", ""),
+		"CANNOT_APPROACH": m.get("CANNOT_SKILL_APPROACH", ""),
+		"CANNOT_ATTACK": m.get("CANNOT_SKILL_ATTACK", ""),
+		"ONLY_FOR_CORPSE": m.get("CANNOT_SKILL_ONLY_FOR_CORPSE", ""),
+		"EQUIP_FISHING_ROD": m.get("CANNOT_SKILL_EQUIP_FISHING_ROD", ""),
+		"NOT_HORSE_SKILL": m.get("CANNOT_SKILL_NOT_HORSE_SKILL", ""),
+		"HAVE_TO_RIDE": m.get("CANNOT_SKILL_HAVE_TO_RIDE", ""),
+	}
+	m["LEVEL_LIST"] = [
+		"",
+		m.get("HORSE_LEVEL1", ""),
+		m.get("HORSE_LEVEL2", ""),
+		m.get("HORSE_LEVEL3", ""),
+	]
+	m["HEALTH_LIST"] = [
+		m.get("HORSE_HEALTH0", ""),
+		m.get("HORSE_HEALTH1", ""),
+		m.get("HORSE_HEALTH2", ""),
+		m.get("HORSE_HEALTH3", ""),
+	]
+	m["USE_SKILL_ERROR_CHAT_DICT"] = {
+		"NEED_EMPTY_BOTTLE": m.get("SKILL_NEED_EMPTY_BOTTLE", ""),
+		"NEED_POISON_BOTTLE": m.get("SKILL_NEED_POISON_BOTTLE", ""),
+		"ONLY_FOR_GUILD_WAR": m.get("SKILL_ONLY_FOR_GUILD_WAR", ""),
+	}
+	var shop_error_dict := {
+		"NOT_ENOUGH_MONEY": m.get("SHOP_NOT_ENOUGH_MONEY", ""),
+		"SOLDOUT": m.get("SHOP_SOLDOUT", ""),
+		"INVENTORY_FULL": m.get("SHOP_INVENTORY_FULL", ""),
+		"INVALID_POS": m.get("SHOP_INVALID_POS", ""),
+		"NOT_ENOUGH_MONEY_EX": m.get("SHOP_NOT_ENOUGH_MONEY_EX", ""),
+	}
+	if _app_flag("ENABLE_RENEWAL_SHOPEX"):
+		shop_error_dict["NOT_ENOUGH_ITEM"] = m.get("SHOP_NOT_ENOUGH_ITEM", "")
+		shop_error_dict["NOT_ENOUGH_EXP"] = m.get("SHOP_NOT_ENOUGH_EXP", "")
+	m["SHOP_ERROR_DICT"] = shop_error_dict
+	m["STAT_MINUS_DESCRIPTION"] = {
+		"HTH-": m.get("STAT_MINUS_CON", ""),
+		"INT-": m.get("STAT_MINUS_INT", ""),
+		"STR-": m.get("STAT_MINUS_STR", ""),
+		"DEX-": m.get("STAT_MINUS_DEX", ""),
+	}
+	m["MODE_NAME_LIST"] = [
+		m.get("PVP_OPTION_NORMAL", ""),
+		m.get("PVP_OPTION_REVENGE", ""),
+		m.get("PVP_OPTION_KILL", ""),
+		m.get("PVP_OPTION_PROTECT", ""),
+	]
+	if _app_flag("ALIGN_SYSTEM_CUSTOM"):
+		m["TITLE_NAME_LIST"] = [
+			m.get("PVP_LEVEL0", ""), m.get("PVP_LEVEL1", ""), m.get("PVP_LEVEL2", ""),
+			m.get("PVP_LEVEL3", ""), m.get("PVP_LEVEL4", ""), m.get("PVP_LEVEL5", ""),
+			m.get("PVP_LEVEL6", ""), m.get("PVP_LEVEL7", ""), m.get("PVP_LEVEL8", ""),
+			m.get("PVP_LEVEL9", ""), m.get("PVP_LEVEL10", ""), m.get("PVP_LEVEL11", ""),
+			m.get("PVP_LEVEL12", ""), m.get("PVP_LEVEL13", ""), m.get("PVP_LEVEL14", ""),
+			m.get("PVP_LEVEL15", ""), m.get("PVP_LEVEL16", ""), m.get("PVP_LEVEL17", ""),
+		]
+	else:
+		m["TITLE_NAME_LIST"] = [
+			m.get("PVP_LEVEL0", ""), m.get("PVP_LEVEL1", ""), m.get("PVP_LEVEL2", ""),
+			m.get("PVP_LEVEL3", ""), m.get("PVP_LEVEL4", ""), m.get("PVP_LEVEL5", ""),
+			m.get("PVP_LEVEL6", ""), m.get("PVP_LEVEL7", ""), m.get("PVP_LEVEL8", ""),
+		]
 
 # localeinfo.py:56
 static func IsYMIR() -> bool:
@@ -309,7 +486,7 @@ static func SAA(text: String) -> Callable:
 
 ## `text % x`; a Python error is pushed and gives `null`.
 static func _format(text: String, x: Variant) -> Variant:
-	var result := py.percent(text, x)
+	var result := UiUtil.percent(text, x)
 	if not result[0]:
 		push_error("localeInfo: %s in %s" % [result[1], JSON.stringify(text)])
 		return null
@@ -324,7 +501,7 @@ static func LoadLocaleFile(srcFileName: String, localeDict: Dictionary) -> bool:
 	if lines == null:
 		# IOError: dbg.LogBox(...) and app.Abort(), then `lines` is unbound (NameError).
 		_log_box("LoadLocaleError(%s)" % srcFileName)
-		PyModules.call_function("app", "Abort")
+		app.Abort()
 		return false
 
 	var multi_textline := _app_flag("ENABLE_MULTI_TEXTLINE")
@@ -391,8 +568,8 @@ static func MoneyFormat(n: int) -> String:
 
 
 # localeinfo.py:1061 NumberToString2
-static func NumberToString2(n: int) -> String:
-	return _group3(n)
+static func NumberToString2(n) -> String:
+	return _group3(int(n))
 
 
 # localeinfo.py:1065 NumberToString
@@ -415,30 +592,44 @@ static func _flag(name: String) -> bool:
 
 
 static func _text(raw: PackedByteArray, codepage: Variant) -> String:
-	var text: Variant = PyScript.decode(raw, int(codepage))
+	var text: Variant = UiUtil.decode_bytes(raw, int(codepage))
 	return text if text != null else raw.get_string_from_ascii()
 
 
 static func _app_call(function: String) -> Variant:
-	var result := PyModules.call_function("app", function)
-	if not result[0]:
-		if _import_error.is_empty():
-			_import_error = "app.%s: %s" % [function, result[1]]
-			push_error("localeInfo: " + _import_error)
-		return null
-	return result[1]
+	match function:
+		"GetDefaultCodePage":
+			return app.GetDefaultCodePage()
+		"GetLocaleName":
+			return app.GetLocaleName()
+		"GetLocalePath":
+			return app.GetLocalePath()
+		"GetLocaleServiceName":
+			return app.GetLocaleServiceName()
+		_:
+			if _import_error.is_empty():
+				_import_error = "app.%s: unknown function" % function
+				push_error("localeInfo: " + _import_error)
+			return null
 
 
 ## The truth of `app.<name>`; a switch the `app` port does not have is false.
 static func _app_flag(name: String) -> bool:
-	var found := PyModules.getattr("app", name)
-	return found[0] and PyScript.Eval.truth(found[1])
+	match name:
+		"ENABLE_MULTI_LANGUAGE_SYSTEM":
+			return bool(app.ENABLE_MULTI_LANGUAGE_SYSTEM)
+		"ENABLE_MULTI_TEXTLINE":
+			return bool(app.ENABLE_MULTI_TEXTLINE)
+		"ENABLE_FISH_EVENT":
+			return bool(app.ENABLE_FISH_EVENT)
+		"ENABLE_PREMIUM_PRIVATE_SHOP":
+			return bool(app.ENABLE_PREMIUM_PRIVATE_SHOP)
+		_:
+			return false
 
 
 static func _log_box(message: String) -> void:
-	if not PyModules.call_function("dbg", "LogBox", [message])[0]:
-		push_error(message)
-
+	dbg.LogBox(message)
 
 # --- The intro port (G3). -----------------------------------------------------------------------
 
@@ -453,21 +644,17 @@ static func LoadLocaleData() -> bool:
 	if IsYMIR():
 		push_error("localeInfo.LoadLocaleData: the YMIR branch is not ported")
 		return false
-	var result := PyModules.call_function("app", "LoadLocaleData", [_app_call("GetLocalePath")])
-	if not result[0]:
-		push_error("localeInfo.LoadLocaleData: app.LoadLocaleData: %s" % result[1])
-		return false
-	return true
+	return app.LoadLocaleData(app.GetLocalePath()) != 0
 
 
 # localeinfo.py:1227 SecondToDHMS, for the whole seconds its callers pass (introSelect: the play
-# time in minutes times 60). Python 2's `/` and `%` on ints floor: py.div and py.mod.
+# time in minutes times 60). Floor division / modulo via UiUtil.idiv / UiUtil.imod.
 static func SecondToDHMS(time: int) -> String:
 	_import()
-	var second := py.mod(time, 60)
-	var minute := py.mod(py.div(time, 60), 60)
-	var hour := py.mod(py.div(py.div(time, 60), 60), 24)
-	var day := py.div(py.div(py.div(time, 60), 60), 24)
+	var second := UiUtil.imod(time, 60)
+	var minute := UiUtil.imod(UiUtil.idiv(time, 60), 60)
+	var hour := UiUtil.imod(UiUtil.idiv(UiUtil.idiv(time, 60), 60), 24)
+	var day := UiUtil.idiv(UiUtil.idiv(UiUtil.idiv(time, 60), 60), 24)
 
 	var text := ""
 
@@ -487,3 +674,384 @@ static func SecondToDHMS(time: int) -> String:
 		text += str(second) + str(_module.get("SECOND"))
 
 	return text
+
+
+# localeinfo.py:324 GetAuxiliaryWordType
+static func GetAuxiliaryWordType(text: String) -> int:
+	_import()
+	var textLength := text.length()
+	if textLength > 1:
+		var singleWord := text.substr(textLength - 1, 1)
+		if (singleWord >= "0" and singleWord <= "9") or \
+			(singleWord >= "a" and singleWord <= "z") or \
+			(singleWord >= "A" and singleWord <= "Z"):
+			if not _module["dictSingleWord"].has(singleWord):
+				return 1
+		elif _module["dictDoubleWord"].has(text.substr(textLength - 2, 2)):
+			return 1
+	return 0
+
+
+# localeinfo.py:345 CutMoneyString
+static func CutMoneyString(sourceText: String, startIndex: int, endIndex: int, insertingText: String, backText: String) -> String:
+	var sourceLength := sourceText.length()
+	if sourceLength < startIndex:
+		return backText
+	var from_idx := maxi(0, sourceLength - endIndex)
+	var to_idx := sourceLength - startIndex
+	var text := sourceText.substr(from_idx, maxi(0, to_idx - from_idx))
+	if text.is_empty():
+		return backText
+	if int(text) <= 0:
+		return backText
+	text = str(int(text))
+	if not backText.is_empty():
+		backText = " " + backText
+	return text + insertingText + backText
+
+
+# localeinfo.py:367 SecondToDHM
+static func SecondToDHM(time) -> String:
+	_import()
+	if time < 60:
+		if IsARABIC():
+			return "%.2f %s" % [float(time), str(_module.get("SECOND", ""))]
+		else:
+			return "0" + str(_module.get("MINUTE", ""))
+	var t := int(time)
+	var minute := UiUtil.imod(UiUtil.idiv(t, 60), 60)
+	var hour := UiUtil.imod(UiUtil.idiv(UiUtil.idiv(t, 60), 60), 24)
+	var day := UiUtil.idiv(UiUtil.idiv(UiUtil.idiv(t, 60), 60), 24)
+	var text := ""
+	if day > 0:
+		text += str(day) + str(_module.get("DAY", ""))
+		text += " "
+	if hour > 0:
+		text += str(hour) + str(_module.get("HOUR", ""))
+		text += " "
+	if minute > 0:
+		text += str(minute) + str(_module.get("MINUTE", ""))
+	return text
+
+
+# localeinfo.py:394 SecondToHM
+static func SecondToHM(time) -> String:
+	_import()
+	if time < 60:
+		if IsARABIC():
+			return "%.2f %s" % [float(time), str(_module.get("SECOND", ""))]
+		else:
+			return "0" + str(_module.get("MINUTE", ""))
+	var t := int(time)
+	var minute := UiUtil.imod(UiUtil.idiv(t, 60), 60)
+	var hour := UiUtil.imod(UiUtil.idiv(t, 60), 60)
+	var text := ""
+	if hour > 0:
+		text += str(hour) + str(_module.get("HOUR", ""))
+		text += " "
+	if minute > 0:
+		text += str(minute) + str(_module.get("MINUTE", ""))
+	return text
+
+
+# localeinfo.py:419 GetAlignmentTitleName
+static func GetAlignmentTitleName(alignment: int) -> String:
+	_import()
+	var titles: Array = _module["TITLE_NAME_LIST"]
+	if alignment >= 12000:
+		return titles[0]
+	elif alignment >= 8000:
+		return titles[1]
+	elif alignment >= 4000:
+		return titles[2]
+	elif alignment >= 1000:
+		return titles[3]
+	elif alignment >= 0:
+		return titles[4]
+	elif alignment > -4000:
+		return titles[5]
+	elif alignment > -8000:
+		return titles[6]
+	elif alignment > -12000:
+		return titles[7]
+	return titles[8]
+
+
+# localeinfo.py:703 NumberToShopEXP (app.ENABLE_RENEWAL_SHOPEX)
+static func NumberToShopEXP(n: int) -> String:
+	if n <= 0:
+		return "0 EXP"
+	return "%s EXP" % _group3(n)
+
+
+# localeinfo.py:723 GetLetterImageName
+static func GetLetterImageName() -> String:
+	return "season1/icon/scroll_close.tga"
+
+
+# localeinfo.py:725 GetLetterOpenImageName
+static func GetLetterOpenImageName() -> String:
+	return "season1/icon/scroll_open.tga"
+
+
+# localeinfo.py:727 GetLetterCloseImageName
+static func GetLetterCloseImageName() -> String:
+	return "season1/icon/scroll_close.tga"
+
+
+# localeinfo.py:1011 DO_YOU_SELL_ITEM (EUROPE branch)
+static func DO_YOU_SELL_ITEM(sellItemName, sellItemCount: int, sellItemPrice: int):
+	_import()
+	if sellItemCount > 1:
+		return _format(str(_module.get("DO_YOU_SELL_ITEM2", "%s %d %s")), [sellItemName, sellItemCount, NumberToMoneyString(sellItemPrice)])
+	else:
+		return _format(str(_module.get("DO_YOU_SELL_ITEM1", "%s %s")), [sellItemName, NumberToMoneyString(sellItemPrice)])
+
+
+# localeinfo.py:1017 DO_YOU_BUY_ITEM (EUROPE branch)
+static func DO_YOU_BUY_ITEM(buyItemName, buyItemCount: int, buyItemPrice):
+	_import()
+	if buyItemCount > 1:
+		return _format(str(_module.get("DO_YOU_BUY_ITEM2", "%s %d %s")), [buyItemName, buyItemCount, buyItemPrice])
+	else:
+		return _format(str(_module.get("DO_YOU_BUY_ITEM1", "%s %s")), [buyItemName, buyItemPrice])
+
+
+# localeinfo.py:175 GetFullDateFormat (ENABLE_PREMIUM_PRIVATE_SHOP; local time via system timezone bias)
+static func GetFullDateFormat(timestamp) -> String:
+	if not bool(app.ENABLE_PREMIUM_PRIVATE_SHOP):
+		push_error("localeInfo.GetFullDateFormat requires ENABLE_PREMIUM_PRIVATE_SHOP")
+		return ""
+	var tz_bias: int = int(Time.get_time_zone_from_system().get("bias", 0)) * 60
+	var dt := Time.get_datetime_dict_from_unix_time(int(timestamp) + tz_bias)
+	var hour12: int = int(dt["hour"]) % 12
+	if hour12 == 0:
+		hour12 = 12
+	return "%02d/%02d/%04d - %02d:%02d:%02d" % [
+		int(dt["day"]), int(dt["month"]), int(dt["year"]),
+		hour12, int(dt["minute"]), int(dt["second"])
+	]
+
+
+# localeinfo.py:178 GetDateFormat (ENABLE_PREMIUM_PRIVATE_SHOP; local time via system timezone bias)
+static func GetDateFormat(timestamp) -> String:
+	if not bool(app.ENABLE_PREMIUM_PRIVATE_SHOP):
+		push_error("localeInfo.GetDateFormat requires ENABLE_PREMIUM_PRIVATE_SHOP")
+		return ""
+	var tz_bias: int = int(Time.get_time_zone_from_system().get("bias", 0)) * 60
+	var dt := Time.get_datetime_dict_from_unix_time(int(timestamp) + tz_bias)
+	return "%02d/%02d/%04d" % [int(dt["day"]), int(dt["month"]), int(dt["year"])]
+
+
+# localeinfo.py:181 NumberToMoneyStringNoUnit (ENABLE_PREMIUM_PRIVATE_SHOP)
+static func NumberToMoneyStringNoUnit(n) -> String:
+	if not bool(app.ENABLE_PREMIUM_PRIVATE_SHOP):
+		push_error("localeInfo.NumberToMoneyStringNoUnit requires ENABLE_PREMIUM_PRIVATE_SHOP")
+		return "0"
+	var v: int = int(n)
+	if v <= 0:
+		return "0"
+	return _group3(v)
+
+## Calls a locale-file callable entry (`SA`/`SNA`/`SAA`/`SAN`) by name, or formats a string entry.
+static func Call(key: String, args = []) -> String:
+	_import()
+	var entry = _module.get(key, null)
+	if entry is Callable:
+		var arr: Array = args if args is Array else [args]
+		if arr.size() == 1:
+			return str(entry.call(arr[0]))
+		return str(entry.callv(arr))
+	if entry != null:
+		return _format(str(entry), args)
+	return key
+
+# localeinfo.py:1023 REFINE_FAILURE_CAN_NOT_ATTACH (EUROPE branch)
+static func REFINE_FAILURE_CAN_NOT_ATTACH(attachedItemName):
+	_import()
+	return _format(str(_module.get("REFINE_FAILURE_CAN_NOT_ATTACH0", "%s")), attachedItemName)
+
+
+# localeinfo.py:1026 REFINE_FAILURE_NO_SOCKET (EUROPE branch)
+static func REFINE_FAILURE_NO_SOCKET(attachedItemName):
+	_import()
+	return _format(str(_module.get("REFINE_FAILURE_NO_SOCKET0", "%s")), attachedItemName)
+
+
+# localeinfo.py:1029 REFINE_FAILURE_NO_GOLD_SOCKET (EUROPE branch)
+static func REFINE_FAILURE_NO_GOLD_SOCKET(attachedItemName):
+	_import()
+	return _format(str(_module.get("REFINE_FAILURE_NO_GOLD_SOCKET0", "%s")), attachedItemName)
+
+
+# localeinfo.py:1032 HOW_MANY_ITEM_DO_YOU_DROP (EUROPE branch)
+static func HOW_MANY_ITEM_DO_YOU_DROP(dropItemName, dropItemCount: int):
+	_import()
+	if dropItemCount > 1:
+		return _format(str(_module.get("HOW_MANY_ITEM_DO_YOU_DROP2", "%s %d")), [dropItemName, dropItemCount])
+	else:
+		return _format(str(_module.get("HOW_MANY_ITEM_DO_YOU_DROP1", "%s")), dropItemName)
+
+
+# localeinfo.py:1038 FISHING_NOTIFY (EUROPE branch)
+static func FISHING_NOTIFY(isFish, fishName):
+	_import()
+	if isFish:
+		return _format(str(_module.get("FISHING_NOTIFY1", "%s")), fishName)
+	else:
+		return _format(str(_module.get("FISHING_NOTIFY2", "%s")), fishName)
+
+
+# localeinfo.py:1044 FISHING_SUCCESS (EUROPE branch)
+static func FISHING_SUCCESS(isFish, fishName):
+	_import()
+	if isFish:
+		return _format(str(_module.get("FISHING_SUCCESS1", "%s")), fishName)
+	else:
+		return _format(str(_module.get("FISHING_SUCCESS2", "%s")), fishName)
+
+
+# localeinfo.py:1079 NumberToDecimalStringQuickSell
+static func NumberToDecimalStringQuickSell(n: int) -> String:
+	return _group3(UiUtil.idiv(n, 5))
+
+
+# localeinfo.py:1082 GetVariableValue
+static func GetVariableValue(varName):
+	_import()
+	var key := str(varName)
+	if _module.has(key):
+		return str(_module[key])
+	return null
+
+
+# localeinfo.py:1087 GetVariableName
+static func GetVariableName(varValue):
+	_import()
+	var needle := str(varValue)
+	for k in _module:
+		if _module[k] is String and needle == _module[k]:
+			return str(k)
+	return null
+
+
+# localeinfo.py:1093 FormatTime
+static func FormatTime(time: int):
+	if time == 0:
+		return 0
+	var m := UiUtil.idiv(time, 60)
+	var s := UiUtil.imod(time, 60)
+	var h := UiUtil.idiv(m, 60)
+	m = UiUtil.imod(m, 60)
+	return "%02d:%02d:%02d" % [h, m, s]
+
+
+# localeinfo.py:1101 FormatTimeSec
+static func FormatTimeSec(time: int):
+	if time == 0:
+		return 0
+	var s := UiUtil.imod(time, 10)
+	return "%d" % s
+
+
+# localeinfo.py:1109 SecondToDHMSNew
+static func SecondToDHMSNew(time) -> String:
+	_import()
+	if time < 60:
+		return "0" + str(_module.get("MINUTE", ""))
+	var t := int(time)
+	var second := UiUtil.imod(t, 60)
+	var minute := UiUtil.imod(UiUtil.idiv(t, 60), 60)
+	var hour := UiUtil.imod(UiUtil.idiv(UiUtil.idiv(t, 60), 60), 24)
+	var day := UiUtil.idiv(UiUtil.idiv(UiUtil.idiv(t, 60), 60), 24)
+	var text := ""
+	if day > 0:
+		text += str(day) + str(_module.get("DAY", ""))
+		text += " "
+	if hour > 0:
+		text += str(hour) + str(_module.get("HOUR", ""))
+		text += " "
+	if minute > 0:
+		text += str(minute) + str(_module.get("MINUTE", ""))
+	if second > 0:
+		text += str(second) + "s"
+	return text
+
+
+# localeinfo.py:1135 SecondToDHMSGift
+static func SecondToDHMSGift(time) -> String:
+	_import()
+	if time < 60:
+		return "0" + str(_module.get("MINUTE", ""))
+	var t := int(time)
+	var minute := UiUtil.imod(UiUtil.idiv(t, 60), 60)
+	var hour := UiUtil.imod(UiUtil.idiv(UiUtil.idiv(t, 60), 60), 24)
+	var day := UiUtil.idiv(UiUtil.idiv(UiUtil.idiv(t, 60), 60), 24)
+	var text := ""
+	if day > 0:
+		text += str(day) + "z"
+	if hour > 0:
+		text += str(hour) + "h"
+	if minute > 0:
+		text += str(minute) + "'"
+	return text
+
+
+# localeinfo.py:1160 NewFormatTime
+static func NewFormatTime(time, acDay = false, acHour = false, acMinute = false, acSecond = false, useShortName = false, introSelect = false) -> String:
+	var text := ""
+	var t := int(time)
+	if t < 0:
+		t *= -1
+		text = "-"
+	var second := UiUtil.imod(t, 60)
+	var minute: int
+	var hour: int
+	var day: int
+	if introSelect:
+		minute = UiUtil.imod(t, 60)
+		hour = UiUtil.imod(UiUtil.idiv(t, 60), 24)
+		day = UiUtil.idiv(UiUtil.idiv(t, 60), 24)
+	else:
+		minute = UiUtil.imod(UiUtil.idiv(t, 60), 60)
+		hour = UiUtil.imod(UiUtil.idiv(UiUtil.idiv(t, 60), 60), 24)
+		day = UiUtil.idiv(UiUtil.idiv(UiUtil.idiv(t, 60), 60), 24)
+	if day > 0 and acDay:
+		text += str(day) + " "
+		if useShortName:
+			text += " D. "
+		else:
+			text += (str(day) + " Day ") if day == 1 else (str(day) + " Days ")
+	if hour > 0 and acHour:
+		text += str(hour) + " "
+		if useShortName:
+			text += " H. "
+		else:
+			text += " Hour " if hour == 1 else " Hours "
+	if minute > 0 and acMinute:
+		text += str(minute) + " "
+		if useShortName:
+			text += " Min. "
+		else:
+			text += " Minute " if minute == 1 else " Minutes "
+	if (second > 0 and acSecond) or (day == 0 and hour == 0 and minute == 0):
+		text += str(second) + " "
+		if useShortName:
+			text += " Sec. "
+		else:
+			text += " Second " if second == 1 else " Seconds "
+	return text.substr(0, maxi(0, text.length() - 1))
+
+
+# localeinfo.py:1221 NumberWithPoint
+static func NumberWithPoint(n: int) -> String:
+	if n <= 0:
+		return "0"
+	return _group3(n)
+
+
+# localeinfo.py:1253 NumberToMoneyStringNEW
+static func NumberToMoneyStringNEW(n: int) -> String:
+	if n <= 0:
+		return "0"
+	return _group3(n)

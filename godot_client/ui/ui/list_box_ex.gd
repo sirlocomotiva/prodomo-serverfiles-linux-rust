@@ -2,7 +2,7 @@
 # Generated from the frozen source by the `ui` port's translator and reviewed by hand; the
 # conventions are godot_client/PORTING.md's: `__mem_func__(f)` and `proxy(o)` are a Callable and
 # the object itself (a Callable keeps no object alive), `apply(f, a)` is `f.callv(a)`, Python 2's
-# int `/` and `%` are `ui._py.div` / `ui._py.mod`, and `__del__` is NOTIFICATION_PREDELETE.
+# int `/` and `%` are `UiUtil.div` / `UiUtil.mod`, and `__del__` is NOTIFICATION_PREDELETE.
 extends "res://ui/ui/window.gd"
 
 var viewItemCount
@@ -36,7 +36,7 @@ class Item extends "res://ui/ui/window.gd":
 
 	# ui.py:598 Item.OnRender
 	func OnRender():
-		if (ui._py.eq(self.parent.GetSelectedItem(), self)):
+		if (UiUtil.eq(self.parent.GetSelectedItem(), self)):
 			self.OnSelectedRender()
 
 	# ui.py:602 Item.OnSelectedRender
@@ -106,12 +106,12 @@ func SetBasePos(basePos):
 	var newItem
 	var x
 	var y
-	for _i1 in ui._py.slice(self.itemList, self.basePos, self.basePos + self.viewItemCount):
+	for _i1 in UiUtil.slice(self.itemList, self.basePos, self.basePos + self.viewItemCount):
 		oldItem = _i1
 		oldItem.Hide()
 	self.basePos = basePos
 	pos = basePos
-	for _i2 in ui._py.slice(self.itemList, self.basePos, self.basePos + self.viewItemCount):
+	for _i2 in UiUtil.slice(self.itemList, self.basePos, self.basePos + self.viewItemCount):
 		newItem = _i2
 		var _t3 = self.GetItemViewCoord(pos, newItem.GetWidth())
 		x = _t3[0]
@@ -155,7 +155,7 @@ func GetItems():
 
 # ui.py:699 ListBoxEx.RemoveItem
 func RemoveItem(delItem):
-	if (ui._py.eq(delItem, self.selItem)):
+	if (UiUtil.eq(delItem, self.selItem)):
 		self.selItem = null
 	self.itemList.erase(delItem)
 

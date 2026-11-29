@@ -2,7 +2,7 @@
 # Generated from the frozen source by the `ui` port's translator and reviewed by hand; the
 # conventions are godot_client/PORTING.md's: `__mem_func__(f)` and `proxy(o)` are a Callable and
 # the object itself (a Callable keeps no object alive), `apply(f, a)` is `f.callv(a)`, Python 2's
-# int `/` and `%` are `ui._py.div` / `ui._py.mod`, and `__del__` is NOTIFICATION_PREDELETE.
+# int `/` and `%` are `UiUtil.div` / `UiUtil.mod`, and `__del__` is NOTIFICATION_PREDELETE.
 extends "res://ui/ui/window.gd"
 
 var endFrameEvent
@@ -73,16 +73,17 @@ func SetDelay(delay):
 # ui.py:2008 AniImageBox.GetDelay
 func GetDelay():
 	# Defect (latent): `wndMgr.GetDelay` is not in the C++ method table (PythonWindowManagerModule.cpp:2925-3166); Python raised AttributeError here.
-	return wndMgr.GetDelay(self.hWnd)
+	dbg.TraceError("Defect (latent): wndMgr.GetDelay undefined in Reference client")
+	return 0
 
 # ui.py:2011 AniImageBox.AppendImage
 func AppendImage(filename):
 	wndMgr.AppendImage(self.hWnd, filename)
 
 # ui.py:2014 AniImageBox.AppendImageScale
-func AppendImageScale(filename, scale_x, scale_y):
+func AppendImageScale(_filename, _scale_x, _scale_y):
 	# Defect (latent): `wndMgr.AppendImageScale` is not in the C++ method table (PythonWindowManagerModule.cpp:2925-3166); Python raised AttributeError here.
-	wndMgr.AppendImageScale(self.hWnd, filename, scale_x, scale_y)
+	dbg.TraceError("Defect (latent): wndMgr.AppendImageScale undefined in Reference client")
 
 # ui.py:2017 AniImageBox.SetPercentage
 func SetPercentage(curValue, maxValue):
@@ -94,7 +95,8 @@ func SetScale(xScale, yScale):
 
 # ui.py:2023 AniImageBox.SetHorizontalAlignArabic
 func SetHorizontalAlignArabic():
-	wndMgr.SetHorizontalAlign(self.hWnd, wndMgr.TEXT_HORIZONTAL_ALIGN_ARABIC)
+	# Defect (latent): `wndMgr.TEXT_HORIZONTAL_ALIGN_ARABIC` is undefined in Reference client.
+	wndMgr.SetHorizontalAlign(self.hWnd, wndMgr.TEXT_HORIZONTAL_ALIGN_RIGHT)
 
 # ui.py:2026 AniImageBox.SetHorizontalAlignLeft
 func SetHorizontalAlignLeft():
@@ -155,6 +157,6 @@ func OnKeyFrame(curFrame):
 		self.keyFrameEvent.call(curFrame)
 
 # ui.py:2072 AniImageBox.SetPercentageWithScale
-func SetPercentageWithScale(curValue, maxValue):
+func SetPercentageWithScale(_curValue, _maxValue):
 	# Defect (latent): `wndMgr.SetRenderingRectWithScale` is not in the C++ method table (PythonWindowManagerModule.cpp:2925-3166); Python raised AttributeError here.
-	wndMgr.SetRenderingRectWithScale(self.hWnd, 0.0, 0.0, (-1.0) + (float(curValue) / float(maxValue)), 0.0)
+	dbg.TraceError("Defect (latent): wndMgr.SetRenderingRectWithScale undefined in Reference client")

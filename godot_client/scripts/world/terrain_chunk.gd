@@ -20,6 +20,8 @@ const ATTRIBUTE_BANPK := 4
 
 const TERRAIN_SHADER_PATH := "res://shaders/terrain_splat.gdshader"
 const WATER_SHADER_PATH := "res://shaders/water.gdshader"
+const TREE_LOD_VISIBILITY_END_M := 180.0
+const TREE_LOD_FADE_MARGIN_M := 20.0
 
 var cx: int = 0
 var cy: int = 0
@@ -42,6 +44,13 @@ var ambience_points: Array[Dictionary] = []
 var _water_frames: Array[Texture2D] = []
 var _water_frame_idx: int = -1
 var _is_loaded: bool = false
+
+static func _get_autoload(node_name: StringName) -> Node:
+	var tree: SceneTree = Engine.get_main_loop() as SceneTree
+	if tree == null or tree.root == null:
+		return null
+	return tree.root.get_node_or_null(NodePath(node_name))
+
 
 
 func load_chunk(
@@ -69,10 +78,12 @@ func load_chunk(
 	var subdir: String = "%s/%06d/" % [map_dir, chunk_id]
 
 	## Modern-only: converted chunk PNGs + water.json resolved via the manifest map.
-	var data: Dictionary = VFS.load_modern_terrain_chunk(map_dir, cx, cy, height_scale)
+	var vfs: Node = _get_autoload(&"VFS")
+	if vfs == null:
+		return false
+	var data: Dictionary = vfs.call(&"load_modern_terrain_chunk", map_dir, cx, cy, height_scale)
 	if not bool(data.get("ok", false)):
 		return false
-
 	var h_val: Variant = data.get("heights", PackedFloat32Array())
 	if h_val is PackedFloat32Array:
 		heights = h_val
@@ -158,7 +169,9 @@ func load_chunk(
 					_water_frame_idx = int(floor(float(Time.get_ticks_msec()) / float(WATER_FRAME_MS))) % _water_frames.size()
 					water_material.set_shader_parameter(&"water_tex", _water_frames[_water_frame_idx])
 				else:
-					water_material.set_shader_parameter(&"water_tex", AssetCache.get_fallback_texture())
+					var ac_w: Node = _get_autoload(&"AssetCache")
+					if ac_w != null and ac_w.has_method(&"get_fallback_texture"):
+						water_material.set_shader_parameter(&"water_tex", ac_w.call(&"get_fallback_texture"))
 				water_mesh_inst.material_override = water_material
 
 			add_child(water_mesh_inst)
@@ -265,8 +278,10 @@ func _clear_chunk() -> void:
 
 ## Loads the optional modern `shadow.png` chunk overlay (manifest-resolved, may be absent).
 func _load_shadow_texture(subdir: String) -> Texture2D:
-	return AssetCache.load_texture(subdir + "shadow.png", false, false)
-
+	var ac: Node = _get_autoload(&"AssetCache")
+	if ac == null or not ac.has_method(&"load_texture"):
+		return null
+	return ac.call(&"load_texture", subdir + "shadow.png", false, false) as Texture2D
 
 func _build_array_mesh(mesh_dict: Dictionary, include_colors: bool) -> ArrayMesh:
 	var positions: PackedVector3Array = mesh_dict.get("positions", PackedVector3Array())
@@ -310,7 +325,8 @@ func _build_array_mesh(mesh_dict: Dictionary, include_colors: bool) -> ArrayMesh
 func _load_area_data(path: String, prop_mgr: PropertyManager) -> void:
 	if prop_mgr == null:
 		return
-	var txt: String = VFS.read_text(path)
+	var vfs: Node = _get_autoload(&"VFS")
+	var txt: String = str(vfs.call(&"read_text", path)) if vfs != null else ""
 	if txt.is_empty():
 		return
 
@@ -369,7 +385,8 @@ func _load_area_data(path: String, prop_mgr: PropertyManager) -> void:
 					model_file = str(prop.get("dungeon_block_file", ""))
 				if not model_file.is_empty():
 					## Modern-only: legacy .gr2 VFS path resolves through the manifest to .glb.
-					var bldg_scene: PackedScene = AssetCache.load_glb_scene(model_file)
+					var ac_b: Node = _get_autoload(&"AssetCache")
+					var bldg_scene: PackedScene = ac_b.call(&"load_glb_scene", model_file) as PackedScene if ac_b != null else null
 					if bldg_scene != null:
 						var bldg: Node3D = bldg_scene.instantiate() as Node3D
 						if bldg != null:
@@ -382,15 +399,9 @@ func _load_area_data(path: String, prop_mgr: PropertyManager) -> void:
 				var tree_file: String = str(prop.get("tree_file", ""))
 				if not tree_file.is_empty():
 					var tree_scale: float = _compute_tree_scale(prop, ox, oy)
-					## Modern-only: legacy .spt VFS path resolves through the manifest to .glb.
-					var tree_scene: PackedScene = AssetCache.load_glb_scene(tree_file)
-					if tree_scene != null:
-						var tree_inst: Node3D = tree_scene.instantiate() as Node3D
-						if tree_inst != null:
-							tree_inst.position = local_pos
-							tree_inst.basis = obj_basis.scaled(Vector3.ONE * tree_scale)
-							objects_root.add_child(tree_inst)
-
+					var tree_inst: Node3D = instantiate_tree_object(tree_file, local_pos, obj_basis, tree_scale)
+					if tree_inst != null:
+						objects_root.add_child(tree_inst)
 			"effect":
 				var effect_file: String = str(prop.get("effect_file", ""))
 				if not effect_file.is_empty():
@@ -407,7 +418,8 @@ func _load_area_data(path: String, prop_mgr: PropertyManager) -> void:
 func _load_area_ambience(path: String, prop_mgr: PropertyManager) -> void:
 	if prop_mgr == null:
 		return
-	var txt: String = VFS.read_text(path)
+	var vfs: Node = _get_autoload(&"VFS")
+	var txt: String = str(vfs.call(&"read_text", path)) if vfs != null else ""
 	if txt.is_empty():
 		return
 
@@ -455,9 +467,13 @@ func _append_ambience_point(prop: Dictionary, world_pos: Vector3, range_m: float
 
 func _record_mdatr_collisions(model_file: String, world_pos: Vector3, obj_basis: Basis) -> void:
 	var mdatr_path: String = _replace_extension(model_file, ".mdatr")
-	if not VFS.file_exists(mdatr_path):
+	var vfs: Node = _get_autoload(&"VFS")
+	if vfs == null or not bool(vfs.call(&"file_exists", mdatr_path)):
 		return
-	var mdatr: Dictionary = AssetCache.load_mdatr_data(mdatr_path)
+	var ac: Node = _get_autoload(&"AssetCache")
+	if ac == null or not ac.has_method(&"load_mdatr_data"):
+		return
+	var mdatr: Dictionary = ac.call(&"load_mdatr_data", mdatr_path)
 	if not bool(mdatr.get("ok", false)):
 		return
 
@@ -489,6 +505,38 @@ static func _compute_tree_scale(prop: Dictionary, ox: float, oy: float) -> float
 		var norm: float = (float(h & 0xFFFF) / 32767.5) - 1.0
 		base_scale = clampf(base_scale * (1.0 + norm * var_ratio), 0.45, 2.5)
 	return base_scale
+
+
+## Instantiates a world tree via SpeedTreeBuilder (speed_tree.gdshader wind sway + shared
+## ArrayMesh cache) with AssetCache.load_glb_scene fallback, and configures distance LOD.
+static func instantiate_tree_object(
+	tree_file: String,
+	local_pos: Vector3,
+	obj_basis: Basis,
+	tree_scale: float
+) -> Node3D:
+	var tree_inst: Node3D = SpeedTreeBuilder.instantiate_tree(tree_file, tree_scale)
+	if tree_inst == null:
+		var ac: Node = _get_autoload(&"AssetCache")
+		var tree_scene: PackedScene = ac.call(&"load_glb_scene", tree_file) as PackedScene if ac != null else null
+		if tree_scene != null:
+			tree_inst = tree_scene.instantiate() as Node3D
+	if tree_inst == null:
+		return null
+	tree_inst.position = local_pos
+	tree_inst.basis = obj_basis.scaled(Vector3.ONE * maxf(0.05, tree_scale))
+	_apply_tree_lod(tree_inst)
+	return tree_inst
+
+
+static func _apply_tree_lod(node: Node) -> void:
+	if node is MeshInstance3D:
+		var mi: MeshInstance3D = node as MeshInstance3D
+		mi.visibility_range_end = TREE_LOD_VISIBILITY_END_M
+		mi.visibility_range_end_margin = TREE_LOD_FADE_MARGIN_M
+		mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	for child in node.get_children():
+		_apply_tree_lod(child)
 
 
 static func _flatten_block_lines(lines: Array) -> Array[String]:

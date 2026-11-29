@@ -289,7 +289,9 @@ static func SaveScreenShotToPath(szBasePath: String) -> Array:
 
 
 # PythonGraphicModule.cpp:831 grpSaveScreenShot: into "<Documents>/METIN2/", made if missing.
-static func SaveScreenShot() -> Array:
+static func SaveScreenShot(szDir: String = "") -> Array:
+	if not szDir.is_empty():
+		return SaveScreenShotToPath(szDir)
 	var szPath := OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS).path_join("METIN2") + "/"
 	if not DirAccess.dir_exists_absolute(szPath):
 		if DirAccess.make_dir_recursive_absolute(szPath) != OK:

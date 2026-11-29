@@ -2,7 +2,7 @@
 # Generated from the frozen source by the `ui` port's translator and reviewed by hand; the
 # conventions are godot_client/PORTING.md's: `__mem_func__(f)` and `proxy(o)` are a Callable and
 # the object itself (a Callable keeps no object alive), `apply(f, a)` is `f.callv(a)`, Python 2's
-# int `/` and `%` are `ui._py.div` / `ui._py.mod`, and `__del__` is NOTIFICATION_PREDELETE.
+# int `/` and `%` are `UiUtil.div` / `UiUtil.mod`, and `__del__` is NOTIFICATION_PREDELETE.
 extends "res://ui/ui/window.gd"
 
 const DEFAULT_VALUE = 16 # ui.py:8178
@@ -101,7 +101,7 @@ func SetStyle(type):
 		Line.SetPosition(0, 0)
 		Line.Show()
 		self.Lines.append(Line)
-	if (ui._py.eq(self.type, 0)):
+	if (UiUtil.eq(self.type, 0)):
 		self.base.Show()
 	else:
 		self.base.Hide()
@@ -109,7 +109,7 @@ func SetStyle(type):
 
 # ui.py:8269 ShopDecoThinboard.SetBoardSize
 func SetBoardSize(width, height):
-	if (ui._py.eq(self.type, 0)):
+	if (UiUtil.eq(self.type, 0)):
 		self.width = max(self.DEFAULT_CORNER_WIDTH * 2, width)
 		self.height = max(self.DEFAULT_CORNER_HEIGHT * 2, height)
 	else:
@@ -122,7 +122,7 @@ func SetBoardSize(width, height):
 func Refresh():
 	var verticalShowingPercentage
 	var horizontalShowingPercentage
-	if (ui._py.eq(self.type, 0)):
+	if (UiUtil.eq(self.type, 0)):
 		self.Corners[self.LB].SetPosition(0, self.height - self.DEFAULT_CORNER_HEIGHT)
 		self.Corners[self.RT].SetPosition(self.width - self.DEFAULT_CORNER_WIDTH, 0)
 		self.Corners[self.RB].SetPosition(self.width - self.DEFAULT_CORNER_WIDTH, self.height - self.DEFAULT_CORNER_HEIGHT)

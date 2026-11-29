@@ -2,7 +2,7 @@
 # Generated from the frozen source by the `ui` port's translator and reviewed by hand; the
 # conventions are godot_client/PORTING.md's: `__mem_func__(f)` and `proxy(o)` are a Callable and
 # the object itself (a Callable keeps no object alive), `apply(f, a)` is `f.callv(a)`, Python 2's
-# int `/` and `%` are `ui._py.div` / `ui._py.mod`, and `__del__` is NOTIFICATION_PREDELETE.
+# int `/` and `%` are `UiUtil.div` / `UiUtil.mod`, and `__del__` is NOTIFICATION_PREDELETE.
 extends "res://ui/ui/window.gd"
 
 var itemList
@@ -94,7 +94,7 @@ func RefreshAll():
 			screenSize = child.exPos[1] + child.GetHeight()
 	if (screenSize > windowHeight):
 		scrollLen = screenSize - windowHeight
-		if (not ui._py.eq(scrollLen, 0)):
+		if (not UiUtil.eq(scrollLen, 0)):
 			scrollLen += self.scrollLenExtra
 		self.scrollLen = scrollLen
 		scrollBar.SetMiddleBarSize(float(windowHeight - 5) / float(screenSize))
@@ -119,7 +119,7 @@ func Render(basePos):
 
 # ui.py:576 ListBoxNew.SetBasePos
 func SetBasePos(basePos):
-	if (ui._py.eq(self.basePos, basePos)):
+	if (UiUtil.eq(self.basePos, basePos)):
 		return null
 	self.Render(basePos)
 	self.basePos = basePos

@@ -5,11 +5,11 @@
 extends "res://ui/ui/script_window.gd"
 
 @warning_ignore("shadowed_global_identifier")
-static var net = PyModules.find("net")
+static var net: Variant = preload("res://modules/net.gd")
 @warning_ignore("shadowed_global_identifier")
-static var background = PyModules.find("background")
+static var background: Variant = preload("res://modules/background.gd")
 @warning_ignore("shadowed_global_identifier")
-static var loading = PyModules.find("loading")
+static var loading: Variant = preload("res://modules/loading.gd")
 
 var stream
 var playerX = 0
@@ -37,7 +37,7 @@ func _notification(what: int) -> void:
 # introloading.py:23 LoadingWindow.Open. LoadScriptFile reports its own errors through
 # dbg.TraceError; the `except: exception.Abort` covered a raise it no longer makes.
 func Open():
-	ui.PythonScriptLoader.new().LoadScriptFile(self, "scripts/prodomo_loading/prodomo_loading_ui.py")
+	ui.UILayoutLoader.new().LoadScriptFile(self, "scripts/prodomo_loading/prodomo_loading_ui.py")
 
 	net.SendSelectCharacterPacket(self.stream.GetCharacterSlot())
 	app.SetFrameSkip(0)

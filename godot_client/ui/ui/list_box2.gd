@@ -2,7 +2,7 @@
 # Generated from the frozen source by the `ui` port's translator and reviewed by hand; the
 # conventions are godot_client/PORTING.md's: `__mem_func__(f)` and `proxy(o)` are a Callable and
 # the object itself (a Callable keeps no object alive), `apply(f, a)` is `f.callv(a)`, Python 2's
-# int `/` and `%` are `ui._py.div` / `ui._py.mod`, and `__del__` is NOTIFICATION_PREDELETE.
+# int `/` and `%` are `UiUtil.div` / `UiUtil.mod`, and `__del__` is NOTIFICATION_PREDELETE.
 extends "res://ui/ui/list_box.gd"
 
 var rowCount
@@ -61,10 +61,10 @@ func OnRender():
 	x = _t1[0]
 	y = _t1[1]
 	pos = [x + 2, y]
-	if (not ui._py.eq(-1, self.overLine)):
+	if (not UiUtil.eq(-1, self.overLine)):
 		grp.SetColor(ui.HALF_WHITE_COLOR)
 		self._RenderBar(pos, self.overLine)
-	if (not ui._py.eq(-1, self.selectedLine)):
+	if (not UiUtil.eq(-1, self.selectedLine)):
 		if (self.selectedLine >= self.basePos):
 			if ((self.selectedLine - self.basePos) < self.showLineCount):
 				grp.SetColor(ui.SELECT_COLOR)
@@ -91,8 +91,8 @@ func _CalcPointIndex(mpos):
 		var _t3 = [px - gx, py - gy]
 		lx = _t3[0]
 		ly = _t3[1]
-		col = ui._py.div(lx, self.barWidth)
-		row = ui._py.div(ly, self.stepSize)
+		col = UiUtil.div(lx, self.barWidth)
+		row = UiUtil.div(ly, self.stepSize)
 		idx = (col * self.rowCount) + row
 		if (col >= 0) and (col < self.colCount):
 			if (row >= 0) and (row < self.rowCount):
@@ -109,8 +109,8 @@ func _CalcRenderPos(pos, idx):
 	var _t1 = pos
 	x = _t1[0]
 	y = _t1[1]
-	row = ui._py.mod(idx, self.rowCount)
-	col = ui._py.div(idx, self.rowCount)
+	row = UiUtil.mod(idx, self.rowCount)
+	col = UiUtil.div(idx, self.rowCount)
 	return [x + (col * self.barWidth), y + (row * self.stepSize)]
 
 # ui.py:7248 ListBox2._RenderBar
@@ -141,11 +141,11 @@ func _LocateItem():
 
 # ui.py:7263 ListBox2._RefreshForm
 func _RefreshForm():
-	if ui._py.mod(len(self.itemList), self.rowCount):
-		self.colCount = (ui._py.div(len(self.itemList), self.rowCount)) + 1
+	if UiUtil.mod(len(self.itemList), self.rowCount):
+		self.colCount = (UiUtil.div(len(self.itemList), self.rowCount)) + 1
 	else:
-		self.colCount = ui._py.div(len(self.itemList), self.rowCount)
+		self.colCount = UiUtil.div(len(self.itemList), self.rowCount)
 	if self.colCount:
-		self.barWidth = ui._py.div(self.width, self.colCount)
+		self.barWidth = UiUtil.div(self.width, self.colCount)
 	else:
 		self.barWidth = self.width

@@ -124,21 +124,21 @@ func _test_handshake_phase_recv() -> void:
 	_check(s.GetRecvBufferSize() == 0, "HandShakePhase consumes HEADER_GC_BINDUDP")
 
 	# recv.handshake.handshake (legacy path with PM2V1 disabled)
-	s.m_pm2v1Enabled = false
+	var prev_pm2v1 := CNetworkStream.s_bPM2V1Enabled
+	CNetworkStream.s_bPM2V1Enabled = false
 	_clear_send(s)
 	var hs := Packet.Encode("TPacketGCHandshake", {
-		"bHeader": Packet.HEADER_GC_HANDSHAKE,
+		"header": Packet.HEADER_GC_HANDSHAKE,
 		"dwHandshake": 0x11223344,
 		"dwTime": 1000,
 		"lDelta": 25,
 	})
 	s._RecvBufAppend(hs)
 	s.HandShakePhase()
+	CNetworkStream.s_bPM2V1Enabled = prev_pm2v1
 	_check(s.GetRecvBufferSize() == 0, "HandShakePhase consumes HEADER_GC_HANDSHAKE")
 	_check(_calls(timer, "SetBaseTime").size() == 1, "HandShakePhase calls CTimer.SetBaseTime")
 	_check(_sent(s).size() == Packet.SizeOf("TPacketGCHandshake"), "HandShakePhase echoes handshake")
-
-	# recv.handshake.ping
 	_clear_send(s)
 	s._RecvBufAppend(Packet.Encode("TPacketGCPing", {"header": Packet.HEADER_GC_PING}))
 	s.HandShakePhase()

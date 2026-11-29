@@ -2,7 +2,7 @@
 # Generated from the frozen source by the `ui` port's translator and reviewed by hand; the
 # conventions are godot_client/PORTING.md's: `__mem_func__(f)` and `proxy(o)` are a Callable and
 # the object itself (a Callable keeps no object alive), `apply(f, a)` is `f.callv(a)`, Python 2's
-# int `/` and `%` are `ui._py.div` / `ui._py.mod`, and `__del__` is NOTIFICATION_PREDELETE.
+# int `/` and `%` are `UiUtil.div` / `UiUtil.mod`, and `__del__` is NOTIFICATION_PREDELETE.
 extends "res://ui/ui/window.gd"
 
 var StartIndex
@@ -128,14 +128,14 @@ func HideRequirementSign(slotNumber):
 	wndMgr.HideRequirementSign(self.hWnd, slotNumber)
 
 # ui.py:3050 SlotWindow.ActivateEffectClickSlot
-func ActivateEffectClickSlot(slotNumber):
+func ActivateEffectClickSlot(_slotNumber):
 	# Defect (latent): `wndMgr.ActivateEffectClickSlot` is not in the C++ method table (PythonWindowManagerModule.cpp:2925-3166); Python raised AttributeError here.
-	wndMgr.ActivateEffectClickSlot(self.hWnd, slotNumber)
+	dbg.TraceError("Defect (latent): wndMgr.ActivateEffectClickSlot undefined in Reference client")
 
 # ui.py:3053 SlotWindow.DeactivateEffectClickSlot
-func DeactivateEffectClickSlot(slotNumber):
+func DeactivateEffectClickSlot(_slotNumber):
 	# Defect (latent): `wndMgr.DeactivateEffectClickSlot` is not in the C++ method table (PythonWindowManagerModule.cpp:2925-3166); Python raised AttributeError here.
-	wndMgr.DeactivateEffectClickSlot(self.hWnd, slotNumber)
+	dbg.TraceError("Defect (latent): wndMgr.DeactivateEffectClickSlot undefined in Reference client")
 
 # ui.py:3057 SlotWindow.ActivateSlot (app.ENABLE_SASH_SYSTEM)
 func ActivateSlot(slotNumber, r = 1.0, g = 1.0, b = 1.0, a = 1.0):
@@ -171,20 +171,20 @@ func HideSlotBaseImage(slotNumber):
 
 # ui.py:3088 SlotWindow.SAFE_SetButtonEvent
 func SAFE_SetButtonEvent(button, state, event):
-	if (ui._py.eq("LEFT", button)):
-		if (ui._py.eq("EMPTY", state)):
+	if (UiUtil.eq("LEFT", button)):
+		if (UiUtil.eq("EMPTY", state)):
 			self.eventSelectEmptySlot = event
-		elif (ui._py.eq("EXIST", state)):
+		elif (UiUtil.eq("EXIST", state)):
 			self.eventSelectItemSlot = event
-		elif (ui._py.eq("ALWAYS", state)):
+		elif (UiUtil.eq("ALWAYS", state)):
 			self.eventSelectEmptySlot = event
 			self.eventSelectItemSlot = event
-	elif (ui._py.eq("RIGHT", button)):
-		if (ui._py.eq("EMPTY", state)):
+	elif (UiUtil.eq("RIGHT", button)):
+		if (UiUtil.eq("EMPTY", state)):
 			self.eventUnselectEmptySlot = event
-		elif (ui._py.eq("EXIST", state)):
+		elif (UiUtil.eq("EXIST", state)):
 			self.eventUnselectItemSlot = event
-		elif (ui._py.eq("ALWAYS", state)):
+		elif (UiUtil.eq("ALWAYS", state)):
 			self.eventUnselectEmptySlot = event
 			self.eventUnselectItemSlot = event
 
@@ -299,29 +299,30 @@ func GetItemIndex(slotNumber):
 	return wndMgr.GetItemIndex(self.hWnd, slotNumber)
 
 # ui.py:3208 SlotWindow.SetGridSpecial
-func SetGridSpecial(w, h):
+func SetGridSpecial(_w, _h):
 	# Defect (latent): `wndMgr.SetGridSpecial` is not in the C++ method table (PythonWindowManagerModule.cpp:2925-3166); Python raised AttributeError here.
-	wndMgr.SetGridSpecial(self.hWnd, w, h)
+	dbg.TraceError("Defect (latent): wndMgr.SetGridSpecial undefined in Reference client")
 
 # ui.py:3211 SlotWindow.GetEmptyGrid
-func GetEmptyGrid(item_size):
+func GetEmptyGrid(_item_size):
 	# Defect (latent): `wndMgr.GetEmptyGrid` is not in the C++ method table (PythonWindowManagerModule.cpp:2925-3166); Python raised AttributeError here.
-	return wndMgr.GetEmptyGrid(self.hWnd, item_size)
+	dbg.TraceError("Defect (latent): wndMgr.GetEmptyGrid undefined in Reference client")
+	return -1
 
 # ui.py:3214 SlotWindow.ClearGrid
 func ClearGrid():
 	# Defect (latent): `wndMgr.ClearGrid` is not in the C++ method table (PythonWindowManagerModule.cpp:2925-3166); Python raised AttributeError here.
-	wndMgr.ClearGrid(self.hWnd)
+	dbg.TraceError("Defect (latent): wndMgr.ClearGrid undefined in Reference client")
 
 # ui.py:3217 SlotWindow.PutItemGrid
-func PutItemGrid(pos, size):
+func PutItemGrid(_pos, _size):
 	# Defect (latent): `wndMgr.PutItemGrid` is not in the C++ method table (PythonWindowManagerModule.cpp:2925-3166); Python raised AttributeError here.
-	wndMgr.PutItemGrid(self.hWnd, pos, size)
+	dbg.TraceError("Defect (latent): wndMgr.PutItemGrid undefined in Reference client")
 
 # ui.py:3220 SlotWindow.ClearItemGrid
-func ClearItemGrid(pos, size):
+func ClearItemGrid(_pos, _size):
 	# Defect (latent): `wndMgr.ClearItemGrid` is not in the C++ method table (PythonWindowManagerModule.cpp:2925-3166); Python raised AttributeError here.
-	wndMgr.ClearItemGrid(self.hWnd, pos, size)
+	dbg.TraceError("Defect (latent): wndMgr.ClearItemGrid undefined in Reference client")
 
 # ui.py:3223 SlotWindow.SetSlotCount
 func SetSlotCount(slotNumber, count):
@@ -335,7 +336,7 @@ func SetSlotCountNew(slotNumber, grade, count):
 func SetCardSlot(renderingSlotNumber, CardIndex, cardIcon, diffuseColor = [1.0, 1.0, 1.0, 1.0]):
 	var width
 	var height
-	if (ui._py.eq(0, CardIndex)) or (null == CardIndex):
+	if (UiUtil.eq(0, CardIndex)) or (null == CardIndex):
 		wndMgr.ClearSlot(self.hWnd, renderingSlotNumber)
 		return null
 	item.SelectItem(CardIndex)
@@ -357,7 +358,7 @@ func SetItemSlot(renderingSlotNumber, ItemIndex, ItemCount = 0, diffuseColor = [
 	var itemIcon
 	var width
 	var height
-	if (ui._py.eq(0, ItemIndex)) or (null == ItemIndex):
+	if (UiUtil.eq(0, ItemIndex)) or (null == ItemIndex):
 		wndMgr.ClearSlot(self.hWnd, renderingSlotNumber)
 		return null
 	item.SelectItem(ItemIndex)
@@ -376,7 +377,7 @@ func SetItemSlot(renderingSlotNumber, ItemIndex, ItemCount = 0, diffuseColor = [
 func SetSkillSlot(renderingSlotNumber, skillIndex, skillLevel):
 	var skillIcon
 	skillIcon = skill.GetIconImage(skillIndex)
-	if (ui._py.eq(0, skillIcon)):
+	if (UiUtil.eq(0, skillIcon)):
 		wndMgr.ClearSlot(self.hWnd, renderingSlotNumber)
 		return null
 	wndMgr.SetSlot(self.hWnd, renderingSlotNumber, skillIndex, 1, 1, skillIcon)
@@ -386,7 +387,7 @@ func SetSkillSlot(renderingSlotNumber, skillIndex, skillLevel):
 func SetSkillSlotNew(renderingSlotNumber, skillIndex, skillGrade, skillLevel):
 	var skillIcon
 	skillIcon = skill.GetIconImageNew(skillIndex, skillGrade)
-	if (ui._py.eq(0, skillIcon)):
+	if (UiUtil.eq(0, skillIcon)):
 		wndMgr.ClearSlot(self.hWnd, renderingSlotNumber)
 		return null
 	wndMgr.SetSlot(self.hWnd, renderingSlotNumber, skillIndex, 1, 1, skillIcon)
@@ -396,7 +397,7 @@ func SetEmotionSlot(renderingSlotNumber, emotionIndex):
 	var icon
 	# import player
 	icon = player.GetEmotionIconImage(emotionIndex)
-	if (ui._py.eq(0, icon)):
+	if (UiUtil.eq(0, icon)):
 		wndMgr.ClearSlot(self.hWnd, renderingSlotNumber)
 		return null
 	wndMgr.SetSlot(self.hWnd, renderingSlotNumber, emotionIndex, 1, 1, icon)

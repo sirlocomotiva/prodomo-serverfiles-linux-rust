@@ -61,14 +61,14 @@ func SetAlpha(alpha):
 
 # uiphasecurtain.py:44 PhaseCurtain.OnUpdate
 func OnUpdate():
-	if not ui._py.eq(0, self.event):
+	if not UiUtil.eq(0, self.event):
 		self.curAlpha += self.speed
 		if self.curAlpha >= 0.0:
 			self.curAlpha = 0.0
 			# The window that runs the event may set a new one: take it first.
 			var event_ = self.event
 			self.event = 0
-			if not ui._py.eq(-1, self.args):
+			if not UiUtil.eq(-1, self.args):
 				event_.call(self.args)
 			else:
 				event_.call()

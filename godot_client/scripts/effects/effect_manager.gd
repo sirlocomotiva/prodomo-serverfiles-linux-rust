@@ -12,6 +12,7 @@ const DAMAGE_CRITICAL: int = 1 << 5
 
 var _mse_cache: Dictionary = {} # norm_path -> Dictionary (parsed mse spec)
 var _mde_cache: Dictionary = {} # norm_path -> Dictionary (VFS.load_mde result)
+var _msf_cache: Dictionary = {} # norm_path -> Dictionary (parsed msf spec)
 var _active_projectiles: Array[Dictionary] = []
 var _active_mde_anims: Array[Dictionary] = []
 var _active_popups: Array[Dictionary] = []
@@ -79,10 +80,29 @@ func clear_all() -> void:
 # 1. Floating 3D Damage Popups
 # ==============================================================================
 
-func spawn_damage_popup(world_pos: Vector3, damage: int, flag: int, is_player_damage: bool) -> void:
-	if GameSettings and not GameSettings.show_damage_flag:
-		return
+static func _get_autoload(node_name: StringName) -> Node:
+	var tree: SceneTree = Engine.get_main_loop() as SceneTree
+	if tree == null or tree.root == null:
+		return null
+	return tree.root.get_node_or_null(NodePath(node_name))
 
+
+static func _vfs_file_exists(path: String) -> bool:
+	var vfs: Node = _get_autoload(&"VFS")
+	return vfs != null and bool(vfs.call(&"file_exists", path))
+
+
+static func _norm_asset_path(path: String) -> String:
+	var ac: Node = _get_autoload(&"AssetCache")
+	if ac != null and ac.has_method(&"norm_path"):
+		return str(ac.call(&"norm_path", path))
+	return path.strip_edges().replace("\\", "/").to_lower()
+
+
+func spawn_damage_popup(world_pos: Vector3, damage: int, flag: int, is_player_damage: bool) -> void:
+	var gs: Node = _get_autoload(&"GameSettings")
+	if gs != null and not bool(gs.get(&"show_damage_flag")):
+		return
 	var lbl := Label3D.new()
 	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	lbl.no_depth_test = true
@@ -193,6 +213,60 @@ func _tick_popups(delta: float) -> void:
 # 2. Homing / Arc Projectiles (Port of CFlyingInstance)
 # ==============================================================================
 
+## Parses a Metin2 .msf (CFlyingData) script via CFlyingManager/TextFileLoader.
+static func parse_msf_text(text: String) -> Dictionary:
+	return CFlyingManager.parse_msf_text(text)
+
+
+func load_msf_data(msf_path: String) -> Dictionary:
+	var norm: String = _norm_asset_path(msf_path)
+	if norm.is_empty():
+		return {}
+	if _msf_cache.has(norm):
+		return _msf_cache[norm]
+	var vfs: Node = _get_autoload(&"VFS")
+	var txt: String = str(vfs.call(&"read_text", norm)) if vfs != null else ""
+	if txt.is_empty():
+		_msf_cache[norm] = {}
+		return {}
+	var parsed: Dictionary = parse_msf_text(txt)
+	_msf_cache[norm] = parsed
+	return parsed
+
+func spawn_projectile_from_msf(msf_path: String, start_pos: Vector3, target_pos: Vector3,
+		on_hit: Callable = Callable(), target_node: Node3D = null,
+		color: Color = Color(1.0, 0.85, 0.35, 1.0)) -> Node3D:
+	var msf: Dictionary = load_msf_data(msf_path)
+	return spawn_projectile_with_msf_data(msf, start_pos, target_pos, on_hit, target_node, color)
+
+
+func spawn_projectile_with_msf_data(msf: Dictionary, start_pos: Vector3, target_pos: Vector3,
+		on_hit: Callable = Callable(), target_node: Node3D = null,
+		color: Color = Color(1.0, 0.85, 0.35, 1.0)) -> Node3D:
+	var raw_speed: float = float(msf.get("init_speed", 18.0))
+	var speed_mps: float = raw_speed * 0.01 if raw_speed > 60.0 else raw_speed
+	if speed_mps <= 0.1:
+		speed_mps = 18.0
+	var grav: float = float(msf.get("gravity", 0.0))
+	var arc_h: float = 0.55 if absf(grav) < 1e-4 else clampf(absf(grav) * 0.005, 0.15, 3.5)
+	var root: Node3D = spawn_projectile(start_pos, target_pos, color, speed_mps, on_hit, target_node, arc_h)
+	if not _active_projectiles.is_empty():
+		var proj: Dictionary = _active_projectiles[_active_projectiles.size() - 1]
+		proj["homing_flag"] = bool(msf.get("homing_flag", false))
+		proj["homing_start_time"] = float(msf.get("homing_start_time", 0.0))
+		proj["homing_max_angle"] = float(msf.get("homing_max_angle", 3.0))
+		proj["gravity"] = grav
+		proj["piercing_size"] = int(msf.get("piercing_size", 0))
+		proj["bomb_range"] = float(msf.get("bomb_range", 10.0))
+		proj["bomb_effect_file_name"] = str(msf.get("bomb_effect_file_name", ""))
+		proj["fly_effect_file_name"] = str(msf.get("fly_effect_file_name", ""))
+		proj["trail_type"] = int(msf.get("trail_type", 0))
+		var fly_eff: String = str(proj["fly_effect_file_name"])
+		if not fly_eff.is_empty() and root != null and _vfs_file_exists(fly_eff):
+			spawn_attached_mse_loop(fly_eff, root)
+	return root
+
+
 func spawn_projectile(start_pos: Vector3, target_pos: Vector3, color: Color, speed: float = 18.0,
 		on_hit: Callable = Callable(), target_node: Node3D = null, arc_height: float = 0.55) -> Node3D:
 	var root := Node3D.new()
@@ -249,6 +323,9 @@ func spawn_projectile(start_pos: Vector3, target_pos: Vector3, color: Color, spe
 		"elapsed": 0.0,
 		"duration": travel_time,
 		"on_hit": on_hit,
+		"homing_flag": true,
+		"homing_start_time": 0.0,
+		"bomb_effect_file_name": "",
 	})
 	return root
 
@@ -261,14 +338,16 @@ func _tick_projectiles(delta: float) -> void:
 			_active_projectiles.remove_at(i)
 			continue
 
+		var elapsed: float = float(proj["elapsed"]) + delta
+		proj["elapsed"] = elapsed
+
 		var target_node: Variant = proj["target_node"]
 		var end_pos: Vector3 = proj["target_pos"]
-		if target_node is Node3D and is_instance_valid(target_node):
+		var allow_homing: bool = bool(proj.get("homing_flag", true)) and elapsed >= float(proj.get("homing_start_time", 0.0))
+		if allow_homing and target_node is Node3D and is_instance_valid(target_node):
 			end_pos = (target_node as Node3D).global_position + Vector3(0.0, 1.15, 0.0)
 			proj["target_pos"] = end_pos
 
-		var elapsed: float = float(proj["elapsed"]) + delta
-		proj["elapsed"] = elapsed
 		var dur: float = float(proj["duration"])
 		var t: float = clampf(elapsed / dur, 0.0, 1.0)
 		var start_p: Vector3 = proj["start_pos"]
@@ -282,24 +361,37 @@ func _tick_projectiles(delta: float) -> void:
 				cb.call()
 			var c: Color = proj["color"]
 			_spawn_impact_burst(end_pos, c, 0.85)
+			var bomb_eff: String = str(proj.get("bomb_effect_file_name", ""))
+			if not bomb_eff.is_empty():
+				spawn_mse_effect(bomb_eff, end_pos)
 			node.queue_free()
 			_active_projectiles.remove_at(i)
-
 
 # ==============================================================================
 # 3. Real Metin2 .mse Script & .mde Effect Mesh Player
 # ==============================================================================
 
 func spawn_mse_effect(mse_path: String, world_pos: Vector3, duration: float = 1.8,
-		attach_to: Node3D = null, rot_rad: float = 0.0, local_offset: Vector3 = Vector3.ZERO) -> Node3D:
+		attach_to: Node3D = null, rot_rad: float = 0.0, local_offset: Vector3 = Vector3.ZERO,
+		effect_scale: Variant = 1.0) -> Node3D:
 	_ensure_procedural_textures()
-	var norm: String = AssetCache.norm_path(mse_path)
+	var norm: String = _norm_asset_path(mse_path)
 	if norm.is_empty():
 		return null
 
 	var spec: Dictionary = _get_or_parse_mse(norm)
 	if spec.is_empty():
 		return null
+
+	var m_scale := Vector3.ONE
+	var p_scale: float = 1.0
+	if effect_scale is Vector3:
+		var sv: Vector3 = effect_scale as Vector3
+		m_scale = Vector3(clampf(sv.x, 0.05, 10.0), clampf(sv.y, 0.05, 10.0), clampf(sv.z, 0.05, 10.0))
+		p_scale = (m_scale.x + m_scale.y + m_scale.z) / 3.0
+	else:
+		p_scale = clampf(float(effect_scale), 0.05, 10.0)
+		m_scale = Vector3(p_scale, p_scale, p_scale)
 
 	var root := Node3D.new()
 	root.name = "MseEffect_" + norm.get_file().get_basename()
@@ -328,10 +420,12 @@ func spawn_mse_effect(mse_path: String, world_pos: Vector3, duration: float = 1.
 				"sub_kind": "particle",
 				"spec": pspec,
 				"base_dir": base_dir,
+				"p_scale": p_scale,
+				"m_scale": m_scale,
 			})
 			max_dur = maxf(max_dur, st + est_dur)
 		else:
-			var pnode: CPUParticles3D = _build_mse_particle(pspec, base_dir)
+			var pnode: CPUParticles3D = _build_mse_particle(pspec, base_dir, false, p_scale)
 			if pnode != null:
 				root.add_child(pnode)
 				max_dur = maxf(max_dur, est_dur)
@@ -349,10 +443,12 @@ func spawn_mse_effect(mse_path: String, world_pos: Vector3, duration: float = 1.
 				"sub_kind": "mesh",
 				"spec": mspec,
 				"base_dir": base_dir,
+				"p_scale": p_scale,
+				"m_scale": m_scale,
 			})
 			max_dur = maxf(max_dur, st + 1.4)
 		else:
-			var mde_dur: float = _spawn_mse_mesh(root, mspec, base_dir)
+			var mde_dur: float = _spawn_mse_mesh(root, mspec, base_dir, false, m_scale)
 			max_dur = maxf(max_dur, mde_dur)
 
 	# 3) Dynamic lights from Group Light
@@ -374,15 +470,15 @@ func spawn_mse_effect(mse_path: String, world_pos: Vector3, duration: float = 1.
 		else:
 			_spawn_mse_light(root, lspec)
 			max_dur = maxf(max_dur, ldur)
-
 	# 4) Auto-linked .mss sound script (exact CEffectData::LoadScript rule)
 	var header := "d:/ymir work/"
 	if norm.begins_with(header):
 		var rel: String = norm.substr(header.length()).get_basename()
 		var mss_path: String = "sound/" + rel + ".mss"
-		if VFS.file_exists(mss_path):
-			SoundMgr.play_mss_script(mss_path, world_pos)
-
+		if _vfs_file_exists(mss_path):
+			var snd: Node = _get_autoload(&"SoundMgr")
+			if snd != null and snd.has_method(&"play_mss_script"):
+				snd.call(&"play_mss_script", mss_path, world_pos)
 	_register_timed_node(root, minf(max_dur, 6.0))
 	return root
 
@@ -392,7 +488,7 @@ func spawn_attached_mse_loop(mse_path: String, parent_node: Node3D,
 	_ensure_procedural_textures()
 	if parent_node == null or not is_instance_valid(parent_node):
 		return null
-	var norm: String = AssetCache.norm_path(mse_path)
+	var norm: String = _norm_asset_path(mse_path)
 	if norm.is_empty():
 		return null
 
@@ -462,11 +558,13 @@ func _tick_scheduled_spawns(delta: float) -> void:
 			var spec: Dictionary = item.get("spec", {})
 			var base_dir: String = str(item.get("base_dir", ""))
 			if sub_kind == "particle":
-				var pnode: CPUParticles3D = _build_mse_particle(spec, base_dir)
+				var ps: float = float(item.get("p_scale", 1.0))
+				var pnode: CPUParticles3D = _build_mse_particle(spec, base_dir, false, ps)
 				if pnode != null:
 					root.add_child(pnode)
 			elif sub_kind == "mesh":
-				_spawn_mse_mesh(root, spec, base_dir)
+				var ms: Vector3 = item.get("m_scale", Vector3.ONE)
+				_spawn_mse_mesh(root, spec, base_dir, false, ms)
 			elif sub_kind == "light":
 				_spawn_mse_light(root, spec)
 		elif kind == "mse":
@@ -794,16 +892,18 @@ static func _first_time_event_val(group: TextFileLoader.GroupNode, key: String, 
 func _try_load_tex_with_ext_swap(path: String) -> Texture2D:
 	if path.is_empty():
 		return null
-	var tex: Texture2D = AssetCache.load_texture(path, false, true)
+	var ac: Node = _get_autoload(&"AssetCache")
+	if ac == null or not ac.has_method(&"load_texture"):
+		return null
+	var tex: Texture2D = ac.call(&"load_texture", path, false, true) as Texture2D
 	if tex != null:
 		return tex
 	var low: String = path.to_lower()
 	if low.ends_with(".tga"):
-		return AssetCache.load_texture(path.substr(0, path.length() - 4) + ".dds", false, true)
+		return ac.call(&"load_texture", path.substr(0, path.length() - 4) + ".dds", false, true) as Texture2D
 	if low.ends_with(".dds"):
-		return AssetCache.load_texture(path.substr(0, path.length() - 4) + ".tga", false, true)
+		return ac.call(&"load_texture", path.substr(0, path.length() - 4) + ".tga", false, true) as Texture2D
 	return null
-
 
 func _load_mde_texture(diff_map: String, mde_path: String, base_dir: String) -> Texture2D:
 	if diff_map.is_empty():
@@ -955,9 +1055,10 @@ func _spawn_mse_mesh(parent: Node3D, mspec: Dictionary, base_dir: String, force_
 	var mde_path: String = mde_rel
 	if not mde_path.to_lower().begins_with("d:/"):
 		mde_path = base_dir.path_join(mde_rel)
-	var norm_mde: String = AssetCache.norm_path(mde_path)
+	var norm_mde: String = _norm_asset_path(mde_path)
 	if not _mde_cache.has(norm_mde):
-		_mde_cache[norm_mde] = VFS.load_mde(norm_mde)
+		var vfs: Node = _get_autoload(&"VFS")
+		_mde_cache[norm_mde] = vfs.call(&"load_mde", norm_mde) if vfs != null else {}
 	var mde_data: Dictionary = _mde_cache[norm_mde]
 	if not bool(mde_data.get("ok", false)):
 		return 0.0
@@ -1098,9 +1199,8 @@ func spawn_named_effect(effect_name: String, world_pos: Vector3, rot_rad: float 
 		return null
 
 	# If caller passed a real VFS .mse path, play it directly
-	if key.ends_with(".mse") and VFS.file_exists(key):
+	if key.ends_with(".mse") and _vfs_file_exists(key):
 		return spawn_mse_effect(key, world_pos, 1.8, attach_to, rot_rad)
-
 	# Check skill_<vnum> mapping
 	if key.begins_with("skill_"):
 		var vnum: int = int(key.substr(6))
@@ -1121,7 +1221,7 @@ func spawn_named_effect(effect_name: String, world_pos: Vector3, rot_rad: float 
 		"combo_4":
 			return spawn_weapon_slash(world_pos, rot_rad, 4, true)
 		"crit", "critical", "critical_hit":
-			if VFS.file_exists("d:/ymir work/effect/hit/critical.mse"):
+			if _vfs_file_exists("d:/ymir work/effect/hit/critical.mse"):
 				return spawn_mse_effect("d:/ymir work/effect/hit/critical.mse", world_pos, 1.2, attach_to, rot_rad)
 			return _spawn_crit_burst(world_pos)
 		"aura", "aura_of_sword", "geomgyeong":
@@ -1147,7 +1247,7 @@ func spawn_named_effect(effect_name: String, world_pos: Vector3, rot_rad: float 
 		"heal", "buff", "blessing":
 			return _spawn_buff_pillar(world_pos, Color(0.35, 1.0, 0.58), attach_to)
 		"level_up", "levelup":
-			if VFS.file_exists("d:/ymir work/effect/etc/levelup_1/level_up.mse"):
+			if _vfs_file_exists("d:/ymir work/effect/etc/levelup_1/level_up.mse"):
 				return spawn_mse_effect("d:/ymir work/effect/etc/levelup_1/level_up.mse", world_pos, 2.2, attach_to, rot_rad)
 			return _spawn_level_up(world_pos, attach_to)
 		"warp", "portal", "teleport":
@@ -1193,9 +1293,8 @@ func _spawn_special_effect(se_id: int, world_pos: Vector3, rot_rad: float, attac
 			]
 
 	for cand in mse_candidates:
-		if VFS.file_exists(cand):
+		if _vfs_file_exists(cand):
 			return spawn_mse_effect(cand, world_pos, 1.8, attach_to, rot_rad)
-
 	match se_id:
 		1:
 			return _spawn_impact_burst(world_pos + Vector3(0.0, 1.0, 0.0), Color(1.0, 0.28, 0.24), 0.75)
@@ -1239,7 +1338,7 @@ func spawn_skill_effect(skill_vnum: int, caster_pos: Vector3, rot_rad: float,
 		for ev_v in msa_effects:
 			var ev: Dictionary = ev_v
 			var efile: String = str(ev.get("effect_file", ""))
-			if efile.is_empty() or not VFS.file_exists(efile):
+			if efile.is_empty() or not _vfs_file_exists(efile):
 				continue
 			var etype: int = int(ev.get("event_type", 1))
 			var st: float = float(ev.get("start_time", 0.0))
@@ -1302,12 +1401,11 @@ func spawn_skill_effect(skill_vnum: int, caster_pos: Vector3, rot_rad: float,
 		for edir in effect_dirs:
 			for g in range(grade, 1, -1):
 				var mse_g: String = "%s%s_%d.mse" % [edir, stem, g]
-				if VFS.file_exists(mse_g):
+				if _vfs_file_exists(mse_g):
 					return spawn_mse_effect(mse_g, caster_pos, 1.8, attach_to, rot_rad)
 			var mse_base: String = "%s%s.mse" % [edir, stem]
-			if VFS.file_exists(mse_base):
+			if _vfs_file_exists(mse_base):
 				return spawn_mse_effect(mse_base, caster_pos, 1.8, attach_to, rot_rad)
-
 	# 3) Soft-textured procedural fallback ONLY when no .mse exists in VFS
 	match skill_vnum:
 		1: # Three-Way Cut

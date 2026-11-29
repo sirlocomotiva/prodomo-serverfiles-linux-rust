@@ -4,10 +4,9 @@ class_name exception
 ## title. GDScript has no `try`, so a ported `except: exception.Abort(...)` is reached only where
 ## the port can detect the failure itself (a layout that did not load, a child it lacks).
 
+# Test seam swapped by intro_flow.gd (ADR-0011: direct compiled preload, no PyModules).
 @warning_ignore("shadowed_global_identifier")
-static var app = PyModules.find("app")
-@warning_ignore("shadowed_global_identifier")
-static var dbg = PyModules.find("dbg")
+static var app: Variant = preload("res://modules/app.gd")
 
 
 # exception.py:1 GetExceptionString

@@ -48,11 +48,10 @@ func _run_live_test() -> void:
 	var bad_open: Dictionary = vfs.pm2v1_open(drv["c2s"], 0, tampered)
 	_assert(bool(opened.get("ok", false)) and opened["data"] == PackedByteArray([0xFE, 1, 2, 3]) and not bool(bad_open.get("ok", false)),
 		"C++20 PM2V1 keygen/derive/seal/open + Poly1305 tamper rejection")
-	var q_cls := preload("res://scripts/ui/quest_dialog_ui.gd")
-	var q_parsed: Dictionary = q_cls.parse_metin2_script("[TITLE Merchant][COLOR 255;215;0]Welcome![/COLOR][ENTER]What do you need?[QUESTION Open Shop|Sell Trash|Close]")
-	_assert(str(q_parsed["title"]) == "Merchant" and (q_parsed["choices"] as Array).size() == 3,
-		"QuestDialogUI Metin2 script parser", "title='%s' choices=%s" % [str(q_parsed["title"]), str(q_parsed["choices"])])
-	var packets_seen: Dictionary = {}
+	var ev_mgr := CPythonEventManager.Instance()
+	var ev_idx: int = ev_mgr.RegisterEventSetFromString("[TITLE Merchant][COLOR 255;215;0]Welcome![/COLOR][ENTER]What do you need?[QUESTION Open Shop|Sell Trash|Close]")
+	_assert(ev_idx >= 0, "CPythonEventManager parses Metin2 quest script tags", "idx=%d" % ev_idx)
+	ev_mgr.ClearEventSeti(ev_idx)
 
 	# Hook signal observations
 	var probe_statuses := {"done": false, "map": {}}

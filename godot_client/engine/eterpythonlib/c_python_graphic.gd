@@ -170,6 +170,9 @@ func SaveScreenShot(c_pszFileName: String) -> bool:
 		push_error("Failed to get back buffer")
 		return false
 	var img := tex.get_image()
+	if img == null:
+		push_error("Failed to get back buffer")
+		return false
 	img.convert(Image.FORMAT_RGB8)
 	if not SaveJPEG(c_pszFileName, img):
 		push_error("Failed to save JPEG file. (%s, %d, %d)" % [c_pszFileName, img.get_width(), img.get_height()])

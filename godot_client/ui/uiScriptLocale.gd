@@ -54,7 +54,7 @@ static func LoadLocaleFile(srcFileName: String, localeDict: Dictionary) -> bool:
 	if lines == null:
 		# IOError: dbg.LogBox(...) and app.Abort(), then `lines` is unbound (NameError).
 		_log_box("LoadUIScriptLocaleError(%s)" % srcFileName)
-		PyModules.call_function("app", "Abort")
+		app.Abort()
 		return false
 
 	var multi_textline := _app_flag("ENABLE_MULTI_TEXTLINE")
@@ -87,7 +87,10 @@ static func _chop_newline(line: String) -> String:
 ## (`godot_client/native/tools/metin2_convert_all.cpp`).
 static func readlines(fileName: String) -> Variant:
 	# The VFS autoload by node: a `--script` run compiles its scripts before autoload names exist.
-	var vfs: Node = (Engine.get_main_loop() as SceneTree).root.get_node_or_null("VFS")
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree == null or tree.root == null:
+		return null
+	var vfs: Node = tree.root.get_node_or_null("VFS")
 	if vfs == null or not vfs.file_exists(fileName):
 		return null
 	var data: String = vfs.read_bytes(fileName).get_string_from_utf8().replace("\r\n", "\n")
@@ -105,6 +108,9 @@ static func readlines(fileName: String) -> Variant:
 static func _import() -> bool:
 	if _imported:
 		return _import_error.is_empty()
+	var _tree := Engine.get_main_loop() as SceneTree
+	if _tree == null or _tree.root == null or _tree.root.get_node_or_null("VFS") == null:
+		return false
 	_imported = true
 	var m := _module
 	m["AUTOBAN_QUIZ_ANSWER"] = "ANSWER"
@@ -219,23 +225,34 @@ static func _import() -> bool:
 
 
 static func _app_call(function: String) -> Variant:
-	var result := PyModules.call_function("app", function)
-	if not result[0]:
-		if _import_error.is_empty():
-			_import_error = "app.%s: %s" % [function, result[1]]
-			push_error("uiScriptLocale: " + _import_error)
-		return null
-	return result[1]
+	match function:
+		"GetDefaultCodePage":
+			return app.GetDefaultCodePage()
+		"GetLocaleName":
+			return app.GetLocaleName()
+		"GetLocalePath":
+			return app.GetLocalePath()
+		"GetLocaleServiceName":
+			return app.GetLocaleServiceName()
+		_:
+			if _import_error.is_empty():
+				_import_error = "app.%s: unknown function" % function
+				push_error("uiScriptLocale: " + _import_error)
+			return null
 
 
 ## The truth of `app.<name>`; a switch the `app` port does not have is false.
 static func _app_flag(name: String) -> bool:
-	var found := PyModules.getattr("app", name)
-	if not found[0]:
-		return false
-	return PyScript.Eval.truth(found[1])
+	match name:
+		"ENABLE_MULTI_LANGUAGE_SYSTEM":
+			return bool(app.ENABLE_MULTI_LANGUAGE_SYSTEM)
+		"ENABLE_MULTI_TEXTLINE":
+			return bool(app.ENABLE_MULTI_TEXTLINE)
+		"ENABLE_FISH_EVENT":
+			return bool(app.ENABLE_FISH_EVENT)
+		_:
+			return false
 
 
 static func _log_box(message: String) -> void:
-	if not PyModules.call_function("dbg", "LogBox", [message])[0]:
-		push_error(message)
+	dbg.LogBox(message)

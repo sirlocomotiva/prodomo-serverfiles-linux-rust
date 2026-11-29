@@ -348,10 +348,13 @@ static func _ItemPos(a: Variant, b: Variant = null) -> Dictionary:
 
 
 # PythonNetworkStreamModule.cpp netSendAuraRefineCheckIn
-static func SendAuraRefineCheckIn(srcPos: Variant, dstPos: Variant, bType: int) -> void:
-	var src: Dictionary = srcPos if srcPos is Dictionary else _ItemPos(srcPos[0], srcPos[1])
-	var dst: Dictionary = dstPos if dstPos is Dictionary else _ItemPos(dstPos[0], dstPos[1])
-	CPythonNetworkStream.Instance().SendAuraRefineCheckIn(src, dst, bType)
+static func SendAuraRefineCheckIn(a: Variant, b: Variant, c: Variant, d: Variant = null, e: Variant = null) -> void:
+	if d != null and e != null:
+		CPythonNetworkStream.Instance().SendAuraRefineCheckIn(_ItemPos(a, b), _ItemPos(c, d), int(e))
+		return
+	var src: Dictionary = a if a is Dictionary else (_ItemPos(a[0], a[1]) if a is Array else _ItemPos(a))
+	var dst: Dictionary = b if b is Dictionary else (_ItemPos(b[0], b[1]) if b is Array else {"window_type": GameType.AURA_REFINE, "cell": int(b)})
+	CPythonNetworkStream.Instance().SendAuraRefineCheckIn(src, dst, int(c))
 
 
 # PythonNetworkStreamModule.cpp netSendAuraRefineCheckOut
@@ -381,14 +384,16 @@ static func SendRequestEventData(iMonth: int) -> void:
 
 
 # PythonNetworkStreamModule.cpp netSendAttr67AddPacket
-static func SendAttr67AddPacket(bWindowType: int, wSlotIndex: int, bMaterialCount: int, bSupportCount: int, bSupportWindowType: int, wSupportSlotIndex: int) -> void:
-	var data := {
-		"byRegistItemPos": {"window_type": bWindowType, "cell": wSlotIndex},
-		"byMaterialCount": bMaterialCount,
-		"bySupportItemPos": {"window_type": bSupportWindowType, "cell": wSupportSlotIndex},
-		"bySupportItemCount": bSupportCount,
-	}
-	CPythonNetworkStream.Instance().SendAttr67AddPacket(data, true)
+static func SendAttr67AddPacket(a: Variant = null, b: Variant = null, c: Variant = null, d: Variant = null, e: Variant = null, f: Variant = null) -> void:
+	var data := {"wRegistItemPos": 0, "byMaterialCount": 0, "wSupportItemPos": 0, "bySupportItemCount": 0}
+	var bAddPacket := false
+	if e != null and f != null:
+		data = {"wRegistItemPos": int(b), "byMaterialCount": int(c), "wSupportItemPos": int(f), "bySupportItemCount": int(d)}
+		bAddPacket = true
+	elif a != null and b != null and c != null and d != null:
+		data = {"wRegistItemPos": int(a), "byMaterialCount": int(b), "wSupportItemPos": int(c), "bySupportItemCount": int(d)}
+		bAddPacket = true
+	CPythonNetworkStream.Instance().SendAttr67AddPacket(data, bAddPacket)
 
 
 # PythonNetworkStreamModule.cpp netSendAttr67ClosePacket
@@ -558,8 +563,19 @@ static func SendPrivateShopSearchPacket(filterDict: Dictionary) -> void:
 
 
 # PythonNetworkStreamModule.cpp netSendPrivateShopSearchBuyPacket
-static func SendPrivateShopSearchBuyPacket(selectedItem: Dictionary) -> void:
-	CPythonNetworkStream.Instance().SendPrivateShopSearchBuyPacket(selectedItem)
+static func SendPrivateShopSearchBuyPacket(selectedItem: Variant) -> void:
+	var payload: Dictionary
+	if selectedItem is Dictionary:
+		payload = selectedItem
+	else:
+		var arr := []
+		if selectedItem is Array:
+			for v in selectedItem:
+				arr.append(int(v))
+		while arr.size() < 10:
+			arr.append(-1)
+		payload = {"arSelectedItem": arr}
+	CPythonNetworkStream.Instance().SendPrivateShopSearchBuyPacket(payload)
 
 
 # PythonNetworkStreamModule.cpp netSendPrivateShopMarketItemPriceDataReq
@@ -644,7 +660,7 @@ static func SendShopSellPacket(iSlotNumber: int) -> void:
 
 
 # PythonNetworkStreamModule.cpp netSendShopSellPacketNew
-static func SendShopSellPacketNew(iSlotNumber: int, iCount: int) -> void:
+static func SendShopSellPacketNew(iSlotNumber: int, iCount: int, _iType: int = 1) -> void:
 	CPythonNetworkStream.Instance().SendShopSellPacketNew(iSlotNumber, iCount)
 
 
@@ -654,8 +670,11 @@ static func SendExchangeStartPacket(vid: int) -> void:
 
 
 # PythonNetworkStreamModule.cpp netSendExchangeItemAddPacket
-static func SendExchangeItemAddPacket(bWindowType: int, wSlotIndex: int, iDisplaySlotIndex: int) -> void:
-	CPythonNetworkStream.Instance().SendExchangeItemAddPacket(_ItemPos(bWindowType, wSlotIndex), iDisplaySlotIndex)
+static func SendExchangeItemAddPacket(a: int, b: int, c: Variant = null) -> void:
+	if c == null:
+		CPythonNetworkStream.Instance().SendExchangeItemAddPacket(_ItemPos(a), b)
+	else:
+		CPythonNetworkStream.Instance().SendExchangeItemAddPacket(_ItemPos(a, b), int(c))
 
 
 # PythonNetworkStreamModule.cpp netSendExchangeItemDelPacket
@@ -714,8 +733,14 @@ static func SendPartyInviteAnswerPacket(vid: int, answer: int) -> void:
 
 
 # PythonNetworkStreamModule.cpp netSendPartyExitPacket
-static func SendPartyExitPacket(pid: int) -> void:
-	CPythonNetworkStream.Instance().SendPartyRemovePacket(pid)
+static func SendPartyExitPacket(pid: int = -1) -> void:
+	if pid >= 0:
+		CPythonNetworkStream.Instance().SendPartyRemovePacket(pid)
+		return
+	var dwVID := CPythonPlayer.Instance().GetMainCharacterIndex()
+	var outPID := [0]
+	if CPythonPlayer.Instance().PartyMemberVIDToPID(dwVID, outPID):
+		CPythonNetworkStream.Instance().SendPartyRemovePacket(int(outPID[0]))
 
 
 # PythonNetworkStreamModule.cpp netSendPartyRemovePacketPID
@@ -952,5 +977,5 @@ static func SendRefineElementPacket(bArg: int) -> void:
 
 
 # PythonNetworkStreamModule.cpp netSendDailyGift
-static func SendDailyGift(bAction: int, bSlotIndex: int) -> void:
+static func SendDailyGift(bAction: int, bSlotIndex: int = 0) -> void:
 	CPythonNetworkStream.Instance().SendDailyGift(bAction, bSlotIndex)

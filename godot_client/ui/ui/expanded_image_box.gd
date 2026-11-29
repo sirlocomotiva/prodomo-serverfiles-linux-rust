@@ -2,7 +2,7 @@
 # Generated from the frozen source by the `ui` port's translator and reviewed by hand; the
 # conventions are godot_client/PORTING.md's: `__mem_func__(f)` and `proxy(o)` are a Callable and
 # the object itself (a Callable keeps no object alive), `apply(f, a)` is `f.callv(a)`, Python 2's
-# int `/` and `%` are `ui._py.div` / `ui._py.mod`, and `__del__` is NOTIFICATION_PREDELETE.
+# int `/` and `%` are `UiUtil.div` / `UiUtil.mod`, and `__del__` is NOTIFICATION_PREDELETE.
 extends "res://ui/ui/image_box.gd"
 
 
@@ -37,9 +37,9 @@ func SetRenderingRect(left, top, right, bottom):
 	wndMgr.SetRenderingRect(self.hWnd, left, top, right, bottom)
 
 # ui.py:1930 ExpandedImageBox.SetClipRect
-func SetClipRect(left, top, right, bottom, isVertical = false):
+func SetClipRect(_left, _top, _right, _bottom, _isVertical = false):
 	# Defect (latent): `wndMgr.SetClipRect` is not in the C++ method table (PythonWindowManagerModule.cpp:2925-3166); Python raised AttributeError here.
-	wndMgr.SetClipRect(self.hWnd, left, top, right, bottom, isVertical)
+	dbg.TraceError("Defect (latent): wndMgr.SetClipRect undefined in Reference client")
 
 # ui.py:1933 ExpandedImageBox.SetPercentage
 func SetPercentage(curValue, maxValue):

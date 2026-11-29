@@ -19,8 +19,8 @@ func _notification(what: int) -> void:
 
 # networkmodule.py:32 PopupDialog.LoadDialog
 func LoadDialog():
-	var PythonScriptLoader = ui.PythonScriptLoader.new()
-	PythonScriptLoader.LoadScriptFile(self, "UIScript/PopupDialog.py")
+	var pyScrLoader = ui.UILayoutLoader.new()
+	pyScrLoader.LoadScriptFile(self, "UIScript/PopupDialog.py")
 
 
 # networkmodule.py:36 PopupDialog.Open. The default button name is localeInfo.UI_CANCEL as it
@@ -29,7 +29,7 @@ func Open(Message, event = 0, ButtonName = null):
 	if ButtonName == null:
 		ButtonName = localeInfo.Get("UI_CANCEL")
 
-	if ui._py.eq(true, self.IsShow()):
+	if UiUtil.eq(true, self.IsShow()):
 		self.Close()
 
 	self.Lock()
@@ -53,14 +53,14 @@ func Open(Message, event = 0, ButtonName = null):
 # set, and confirming a wrong-password popup raised. The port calls only a Callable and treats
 # any other value as no event.
 func Close():
-	if ui._py.eq(false, self.IsShow()):
+	if UiUtil.eq(false, self.IsShow()):
 		self.CloseEvent = 0
 		return
 
 	self.Unlock()
 	self.Hide()
 
-	if not ui._py.eq(0, self.CloseEvent):
+	if not UiUtil.eq(0, self.CloseEvent):
 		var event = self.CloseEvent
 		if typeof(event) == TYPE_CALLABLE and (event as Callable).is_valid():
 			(event as Callable).call()

@@ -6,9 +6,7 @@
 extends "res://ui/ui/window.gd"
 
 @warning_ignore("shadowed_global_identifier")
-static var net = PyModules.find("net")
-@warning_ignore("shadowed_global_identifier")
-static var systemSetting = PyModules.find("systemSetting")
+static var net: Variant = preload("res://modules/net.gd")
 
 const MAN = 0 # introcreate.py:17
 const WOMAN = 1
@@ -111,7 +109,7 @@ func Open():
 	self.ActualGender = 0
 
 	var dlgBoard_ = ui.ScriptWindow.new()
-	var pythonScriptLoader = ui.PythonScriptLoader.new()
+	var pythonScriptLoader = ui.UILayoutLoader.new()
 	pythonScriptLoader.LoadScriptFile(dlgBoard_, "UIScript/createcharacterwindow.py")
 
 	for name in BOUND_CHILDREN:

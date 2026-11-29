@@ -2,7 +2,7 @@
 # Generated from the frozen source by the `ui` port's translator and reviewed by hand; the
 # conventions are godot_client/PORTING.md's: `__mem_func__(f)` and `proxy(o)` are a Callable and
 # the object itself (a Callable keeps no object alive), `apply(f, a)` is `f.callv(a)`, Python 2's
-# int `/` and `%` are `ui._py.div` / `ui._py.mod`, and `__del__` is NOTIFICATION_PREDELETE.
+# int `/` and `%` are `UiUtil.div` / `UiUtil.mod`, and `__del__` is NOTIFICATION_PREDELETE.
 extends "res://ui/ui/gauge.gd"
 
 var dynamicGaugePerc = null # ui.py:4189
@@ -44,7 +44,7 @@ func SetPercentage(curValue, maxValue):
 		self.dynamicGaugePerc = self.newGaugePerc
 	self.newGaugePerc = percentage
 	self.imgGauge2.SetRenderingRect(0.0, 0.0, gaugeSize, 0.0)
-	if (ui._py.eq(percentage, 0)):
+	if (UiUtil.eq(percentage, 0)):
 		self.imgGauge.Hide()
 	else:
 		self.imgGauge.Show()

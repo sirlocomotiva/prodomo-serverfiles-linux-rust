@@ -2,7 +2,7 @@
 # Generated from the frozen source by the `ui` port's translator and reviewed by hand; the
 # conventions are godot_client/PORTING.md's: `__mem_func__(f)` and `proxy(o)` are a Callable and
 # the object itself (a Callable keeps no object alive), `apply(f, a)` is `f.callv(a)`, Python 2's
-# int `/` and `%` are `ui._py.div` / `ui._py.mod`, and `__del__` is NOTIFICATION_PREDELETE.
+# int `/` and `%` are `UiUtil.div` / `UiUtil.mod`, and `__del__` is NOTIFICATION_PREDELETE.
 extends "res://ui/ui/window.gd"
 
 var max
@@ -34,7 +34,8 @@ func SetMultiLine():
 
 # ui.py:1041 TextLine.SetHorizontalAlignArabic
 func SetHorizontalAlignArabic():
-	wndMgr.SetHorizontalAlign(self.hWnd, wndMgr.TEXT_HORIZONTAL_ALIGN_ARABIC)
+	# Defect (latent): `wndMgr.TEXT_HORIZONTAL_ALIGN_ARABIC` is undefined in Reference client.
+	wndMgr.SetHorizontalAlign(self.hWnd, wndMgr.TEXT_HORIZONTAL_ALIGN_RIGHT)
 
 # ui.py:1044 TextLine.SetHorizontalAlignLeft
 func SetHorizontalAlignLeft():
@@ -94,7 +95,7 @@ func SetPackedFontColor(color):
 
 # ui.py:1086 TextLine.SetText
 func SetText(text):
-	wndMgr.SetText(self.hWnd, text)
+	wndMgr.SetText(self.hWnd, "" if text == null else str(text))
 
 # ui.py:1089 TextLine.GetText
 func GetText():

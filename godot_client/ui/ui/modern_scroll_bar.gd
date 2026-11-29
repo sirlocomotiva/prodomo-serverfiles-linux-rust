@@ -2,7 +2,7 @@
 # Generated from the frozen source by the `ui` port's translator and reviewed by hand; the
 # conventions are godot_client/PORTING.md's: `__mem_func__(f)` and `proxy(o)` are a Callable and
 # the object itself (a Callable keeps no object alive), `apply(f, a)` is `f.callv(a)`, Python 2's
-# int `/` and `%` are `ui._py.div` / `ui._py.mod`, and `__del__` is NOTIFICATION_PREDELETE.
+# int `/` and `%` are `UiUtil.div` / `UiUtil.mod`, and `__del__` is NOTIFICATION_PREDELETE.
 extends "res://ui/ui/window.gd"
 
 var MIDDLE_BAR_POS = 2 # ui.py:4566
@@ -161,7 +161,7 @@ func OnMove():
 	var yLocal
 	if self.lockFlag:
 		return null
-	if (ui._py.eq(0, self.pageSize)):
+	if (UiUtil.eq(0, self.pageSize)):
 		return null
 	var _t1 = self.middleBar.GetLocalPosition()
 	xLocal = _t1[0]
@@ -178,7 +178,7 @@ func OnMouseLeftButtonDown():
 	var _t1 = self.GetMouseLocalPosition()
 	xMouseLocalPosition = _t1[0]
 	yMouseLocalPosition = _t1[1]
-	pickedPos = yMouseLocalPosition - (ui._py.div(self.middleBar.GetHeight(), 2))
+	pickedPos = yMouseLocalPosition - (UiUtil.div(self.middleBar.GetHeight(), 2))
 	newPos = float(pickedPos) / float(self.pageSize)
 	self.SetPos(newPos)
 

@@ -7,9 +7,6 @@ class_name ui
 ## ScrollBar, Animation), and a member of such a name does not compile ("shadows a native
 ## class"): their constants end in an underscore, `ui.Button_.new()` for `ui.Button()`.
 
-## Python 2 operations GDScript lacks (int division, slicing, ...), used by the class files.
-const _py = preload("res://ui/ui/_py.gd")
-
 const Window_ = preload("res://ui/ui/window.gd") # ui.py:92 (`Window` is a Godot class)
 const ListBoxNew = preload("res://ui/ui/list_box_new.gd") # ui.py:508
 const ListBoxEx = preload("res://ui/ui/list_box_ex.gd") # ui.py:583
@@ -84,37 +81,9 @@ const BoardAnimation = preload("res://ui/ui/board_animation.gd") # ui.py:7722
 const DynamicListBox = preload("res://ui/ui/dynamic_list_box.gd") # ui.py:7753
 const DynamicComboBoxImage = preload("res://ui/ui/dynamic_combo_box_image.gd") # ui.py:7949
 const ShopDecoThinboard = preload("res://ui/ui/shop_deco_thinboard.gd") # ui.py:8177
-const PythonScriptLoader = preload("res://ui/ui/python_script_loader.gd") # ui.py:8338
+const UILayoutLoader = preload("res://ui/ui/ui_layout_loader.gd") # ui.py:8338 (ADR-0011)
 const ReadingWnd = preload("res://ui/ui/reading_wnd.gd") # ui.py:9503
 const ComboBoxImage = preload("res://ui/ui/combo_box_image.gd") # ui.py:9750
-
-# The C++ modules, reached through PyModules at run time (ui/pyscript/py_modules.gd), so that
-# a module or function another port has not written yet is a run-time error where Python
-# would raise, not a compile error. The names are the modules' own.
-@warning_ignore("shadowed_global_identifier")
-static var app = PyModules.find("app")
-@warning_ignore("shadowed_global_identifier")
-static var chr = PyModules.find("chr")
-@warning_ignore("shadowed_global_identifier")
-static var dbg = PyModules.find("dbg")
-@warning_ignore("shadowed_global_identifier")
-static var grp = PyModules.find("grp")
-@warning_ignore("shadowed_global_identifier")
-static var guild = PyModules.find("guild")
-@warning_ignore("shadowed_global_identifier")
-static var ime = PyModules.find("ime")
-@warning_ignore("shadowed_global_identifier")
-static var item = PyModules.find("item")
-@warning_ignore("shadowed_global_identifier")
-static var player = PyModules.find("player")
-@warning_ignore("shadowed_global_identifier")
-static var privateShop = PyModules.find("privateShop")
-@warning_ignore("shadowed_global_identifier")
-static var skill = PyModules.find("skill")
-@warning_ignore("shadowed_global_identifier")
-static var snd = PyModules.find("snd")
-@warning_ignore("shadowed_global_identifier")
-static var wndMgr = PyModules.find("wndMgr")
 
 static var BACKGROUND_COLOR # ui.py:19
 static var DARK_COLOR # ui.py:20
@@ -144,9 +113,12 @@ static func _static_init() -> void:
 	WHITE_COLOR = grp.GenerateColor(1.0, 1.0, 1.0, 0.5)
 	# ui.py:29
 	HALF_WHITE_COLOR = grp.GenerateColor(1.0, 1.0, 1.0, 0.2)
-	# ui.py:30
-	app.SetDefaultFontName(localeInfo.Get("UI_DEF_FONT"))
-	# ui.py:31
+	# ui.py:30 — wait until VFS is mounted before loading locale_game.txt
+	var _tree := Engine.get_main_loop() as SceneTree
+	if _tree != null and _tree.root != null and _tree.root.get_node_or_null("VFS") != null:
+		var def_font = localeInfo.Get("UI_DEF_FONT")
+		if def_font is String and not def_font.is_empty():
+			app.SetDefaultFontName(def_font)
 	createToolTipWindowDict = {}
 	# ui.py:9927
 	RegisterToolTipWindow("TEXT", TextLine_)
@@ -219,7 +191,7 @@ static func MakeExpandedImageBox(parent, name, x, y, flag = ""):
 	image.SetParent(parent)
 	image.LoadImage(name)
 	image.SetPosition(x, y)
-	if (not _py.eq(flag, "")):
+	if (not UiUtil.eq(flag, "")):
 		image.AddFlag(flag)
 	image.Show()
 	return image
@@ -244,13 +216,13 @@ static func MakeTextLine(parent, horizontalAlign = true, verticalAlgin = true, x
 	var textLine
 	textLine = TextLine_.new()
 	textLine.SetParent(parent)
-	if (_py.eq(horizontalAlign, true)):
+	if (UiUtil.eq(horizontalAlign, true)):
 		textLine.SetWindowHorizontalAlignCenter()
-	if (_py.eq(verticalAlgin, true)):
+	if (UiUtil.eq(verticalAlgin, true)):
 		textLine.SetWindowVerticalAlignCenter()
 	textLine.SetHorizontalAlignCenter()
 	textLine.SetVerticalAlignCenter()
-	if (not _py.eq(x, 0)) and (not _py.eq(y, 0)):
+	if (not UiUtil.eq(x, 0)) and (not UiUtil.eq(y, 0)):
 		textLine.SetPosition(x, y)
 	textLine.Show()
 	return textLine
@@ -262,7 +234,7 @@ static func AddTextLine(parent, x, y, text, outline = 0):
 	textLine = TextLine_.new()
 	textLine.SetParent(parent)
 	textLine.SetPosition(x, y)
-	if (not _py.eq(outline, 0)):
+	if (not UiUtil.eq(outline, 0)):
 		textLine.SetOutline()
 	textLine.SetText(text)
 	textLine.Show()
@@ -287,15 +259,15 @@ static func MakeNewTextLine(parent, horizontalAlign = true, verticalAlgin = true
 	var textLine
 	textLine = TextLine_.new()
 	textLine.SetParent(parent)
-	if (_py.eq(horizontalAlign, true)):
+	if (UiUtil.eq(horizontalAlign, true)):
 		textLine.SetWindowHorizontalAlignCenter()
-	if (_py.eq(verticalAlgin, true)):
+	if (UiUtil.eq(verticalAlgin, true)):
 		textLine.SetWindowVerticalAlignCenter()
 	textLine.SetHorizontalAlignCenter()
 	textLine.SetVerticalAlignCenter()
 	if false: # app.WJ_MULTI_TEXTLINE (never defined)
 		textLine.DisableEnterToken()
-	if (not _py.eq(x, 0)) and (not _py.eq(y, 0)):
+	if (not UiUtil.eq(x, 0)) and (not UiUtil.eq(y, 0)):
 		textLine.SetPosition(x, y)
 	textLine.Show()
 	return textLine
@@ -405,12 +377,12 @@ static func MakeThinBoard(parent, x, y, width, heigh, moveable = false, center =
 	thin = ThinBoard.new()
 	if (parent != null):
 		thin.SetParent(parent)
-	if (_py.eq(moveable, true)):
+	if (UiUtil.eq(moveable, true)):
 		thin.AddFlag("movable")
 		thin.AddFlag("float")
 	thin.SetSize(width, heigh)
 	thin.SetPosition(x, y)
-	if (_py.eq(center, true)):
+	if (UiUtil.eq(center, true)):
 		thin.SetCenterPosition()
 	thin.Show()
 	return thin

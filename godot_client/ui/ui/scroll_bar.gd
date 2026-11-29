@@ -2,10 +2,10 @@
 # Generated from the frozen source by the `ui` port's translator and reviewed by hand; the
 # conventions are godot_client/PORTING.md's: `__mem_func__(f)` and `proxy(o)` are a Callable and
 # the object itself (a Callable keeps no object alive), `apply(f, a)` is `f.callv(a)`, Python 2's
-# int `/` and `%` are `ui._py.div` / `ui._py.mod`, and `__del__` is NOTIFICATION_PREDELETE.
+# int `/` and `%` are `UiUtil.div` / `UiUtil.mod`, and `__del__` is NOTIFICATION_PREDELETE.
 extends "res://ui/ui/window.gd"
 
-var SCROLLBAR_WIDTH = 17 # ui.py:6476
+static var SCROLLBAR_WIDTH = 17 # ui.py:6476
 var SCROLLBAR_MIDDLE_HEIGHT = 9 # ui.py:6477
 var SCROLLBAR_BUTTON_WIDTH = 17 # ui.py:6478
 var SCROLLBAR_BUTTON_HEIGHT = 17 # ui.py:6479
@@ -202,7 +202,7 @@ func OnMove():
 	var yLocal
 	if self.lockFlag:
 		return null
-	if (ui._py.eq(0, self.pageSize)):
+	if (UiUtil.eq(0, self.pageSize)):
 		return null
 	var _t1 = self.middleBar.GetLocalPosition()
 	xLocal = _t1[0]
@@ -219,7 +219,7 @@ func OnMouseLeftButtonDown():
 	var _t1 = self.GetMouseLocalPosition()
 	xMouseLocalPosition = _t1[0]
 	yMouseLocalPosition = _t1[1]
-	pickedPos = (yMouseLocalPosition - self.SCROLLBAR_BUTTON_HEIGHT) - (ui._py.div(self.SCROLLBAR_MIDDLE_HEIGHT, 2))
+	pickedPos = (yMouseLocalPosition - self.SCROLLBAR_BUTTON_HEIGHT) - (UiUtil.div(self.SCROLLBAR_MIDDLE_HEIGHT, 2))
 	newPos = float(pickedPos) / float(self.pageSize)
 	self.SetPos(newPos)
 

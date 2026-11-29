@@ -14,7 +14,7 @@ func _init():
 # uicommon.py:180 InputDialogWithDescription.__CreateDialog (renamed: GDScript would dispatch
 # InputDialog's call to an override of the same name).
 func __CreateDescriptionDialog():
-	var pyScrLoader = ui.PythonScriptLoader.new()
+	var pyScrLoader = ui.UILayoutLoader.new()
 	if localeInfo.IsARABIC():
 		pyScrLoader.LoadScriptFile(self, str(uiScriptLocale.Get("LOCALE_UISCRIPT_PATH")) + "inputdialogwithdescription.py")
 	else:

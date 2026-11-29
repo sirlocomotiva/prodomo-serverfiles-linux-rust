@@ -65,7 +65,7 @@ func CreateEffect(effect_key: Variant, v3Position: Vector3 = Vector3.ZERO, v3Rot
 
 
 # EffectManager.cpp:397 CEffectManager::CreateEffectWithScale
-func CreateEffectWithScale(effect_key: Variant, v3Position: Vector3 = Vector3.ZERO, v3Rotation: Vector3 = Vector3.ZERO, fParticleScale: float = 1.0) -> int:
+func CreateEffectWithScale(effect_key: Variant, v3Position: Vector3 = Vector3.ZERO, v3Rotation: Vector3 = Vector3.ZERO, fParticleScale: Variant = 1.0) -> int:
 	var crc: int = 0
 	var file_name: String = ""
 	if effect_key is String:
@@ -79,13 +79,21 @@ func CreateEffectWithScale(effect_key: Variant, v3Position: Vector3 = Vector3.ZE
 			return 0
 		file_name = str(_effect_data_map[crc]["file_name"])
 
+	var scale_vec := Vector3.ONE
+	if fParticleScale is Vector3:
+		scale_vec = fParticleScale as Vector3
+	else:
+		var s: float = maxf(0.05, float(fParticleScale))
+		scale_vec = Vector3(s, s, s)
+
 	var idx := _next_instance_id
 	_next_instance_id += 1
 
 	var node3d: Node3D = null
 	if _effect_node != null and is_instance_valid(_effect_node) and _effect_node.has_method("spawn_mse_effect"):
 		var world_pos := Vector3(v3Position.x * 0.01, v3Position.z * 0.01, -v3Position.y * 0.01)
-		node3d = _effect_node.call("spawn_mse_effect", file_name, world_pos) as Node3D
+		var rot_rad: float = deg_to_rad(v3Rotation.z)
+		node3d = _effect_node.call("spawn_mse_effect", file_name, world_pos, 1.8, null, rot_rad, Vector3.ZERO, scale_vec) as Node3D
 
 	_effect_instance_map[idx] = {
 		"id": idx,
@@ -93,10 +101,74 @@ func CreateEffectWithScale(effect_key: Variant, v3Position: Vector3 = Vector3.ZE
 		"file_name": file_name,
 		"position": v3Position,
 		"rotation": v3Rotation,
-		"scale": Vector3(fParticleScale, fParticleScale, fParticleScale),
+		"scale": scale_vec,
 		"visible": true,
 		"alive": true,
 		"node": node3d,
+		"actor": null,
+		"bone_name": "",
+		"attach_node": null,
+	}
+	return idx
+
+
+# EffectManager.cpp:397 + ActorInstanceAttach.cpp: attaches an effect by name or CRC onto a 3D ActorInstance (optionally to a named bone anchor).
+func AttachEffectByInstance(effect_key: Variant, actor: Node3D, bone_name: String = "", local_offset: Vector3 = Vector3.ZERO, fScale: Variant = 1.0, looping: bool = false) -> int:
+	var crc: int = 0
+	var file_name: String = ""
+	if effect_key is String:
+		file_name = effect_key
+		crc = GetCaseCRC32(file_name)
+		if not _effect_data_map.has(crc):
+			RegisterEffect(file_name)
+	else:
+		crc = int(effect_key)
+		if not _effect_data_map.has(crc):
+			return 0
+		file_name = str(_effect_data_map[crc]["file_name"])
+
+	var scale_vec := Vector3.ONE
+	var p_scale: float = 1.0
+	if fScale is Vector3:
+		scale_vec = fScale as Vector3
+		p_scale = (scale_vec.x + scale_vec.y + scale_vec.z) / 3.0
+	else:
+		p_scale = maxf(0.05, float(fScale))
+		scale_vec = Vector3(p_scale, p_scale, p_scale)
+
+	var attach_parent: Node3D = null
+	if actor != null and is_instance_valid(actor):
+		if not bone_name.is_empty() and actor.has_method("find_or_create_effect_anchor"):
+			attach_parent = actor.call("find_or_create_effect_anchor", bone_name) as Node3D
+		if attach_parent == null:
+			attach_parent = actor
+
+	var idx := _next_instance_id
+	_next_instance_id += 1
+
+	var node3d: Node3D = null
+	if _effect_node != null and is_instance_valid(_effect_node) and attach_parent != null:
+		if looping and _effect_node.has_method("spawn_attached_mse_loop"):
+			node3d = _effect_node.call("spawn_attached_mse_loop", file_name, attach_parent, scale_vec, p_scale) as Node3D
+			if node3d != null and local_offset != Vector3.ZERO:
+				node3d.position = local_offset
+		elif _effect_node.has_method("spawn_mse_effect"):
+			node3d = _effect_node.call("spawn_mse_effect", file_name, attach_parent.global_position, 1.8, attach_parent, 0.0, local_offset, scale_vec) as Node3D
+
+	_effect_instance_map[idx] = {
+		"id": idx,
+		"crc": crc,
+		"file_name": file_name,
+		"position": attach_parent.global_position if attach_parent != null else Vector3.ZERO,
+		"rotation": Vector3.ZERO,
+		"scale": scale_vec,
+		"visible": true,
+		"alive": true,
+		"node": node3d,
+		"actor": actor,
+		"bone_name": bone_name,
+		"attach_node": attach_parent,
+		"looping": looping,
 	}
 	return idx
 
@@ -139,6 +211,26 @@ func GetEffectInstancePosition(dwInstanceIndex: int) -> Vector3:
 	if not _effect_instance_map.has(dwInstanceIndex):
 		return Vector3.ZERO
 	return _effect_instance_map[dwInstanceIndex]["position"]
+
+
+func SetEffectInstanceScale(v3Scale: Vector3) -> void:
+	if not _effect_instance_map.has(_selected_instance_id):
+		return
+	var inst: Dictionary = _effect_instance_map[_selected_instance_id]
+	inst["scale"] = v3Scale
+	var n: Variant = inst.get("node", null)
+	if n is Node3D and is_instance_valid(n):
+		(n as Node3D).scale = v3Scale
+
+
+func GetEffectInstanceScale(dwInstanceIndex: int) -> Vector3:
+	if not _effect_instance_map.has(dwInstanceIndex):
+		return Vector3.ONE
+	return _effect_instance_map[dwInstanceIndex].get("scale", Vector3.ONE)
+
+
+func GetEffectInstanceInfo(dwInstanceIndex: int) -> Dictionary:
+	return _effect_instance_map.get(dwInstanceIndex, {})
 
 
 func GetEffectInstanceCount() -> int:

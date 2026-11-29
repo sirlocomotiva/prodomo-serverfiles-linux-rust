@@ -7,15 +7,6 @@ class_name playerSettingModule
 ## window's and the 3D engine's ports, and a call to one not yet ported fails at run time where
 ## Python would raise.
 
-@warning_ignore("shadowed_global_identifier")
-static var app = PyModules.find("app")
-@warning_ignore("shadowed_global_identifier")
-static var chr = PyModules.find("chr")
-@warning_ignore("shadowed_global_identifier")
-static var player = PyModules.find("player")
-@warning_ignore("shadowed_global_identifier")
-static var dbg = PyModules.find("dbg")
-
 const JOB_WARRIOR = 0 # playersettingmodule.py:16
 const JOB_ASSASSIN = 1
 const JOB_SURA = 2
@@ -148,12 +139,8 @@ static func RegisterSkill(race, group, empire = 0):
 # the failure is written with dbg.TraceError and the function returns false; it returns true when
 # it ran.
 static func LoadGuildBuildingList(filename) -> bool:
-	if not PyModules.getattr("uiGuild", "")[0]:
-		dbg.TraceError("ImportError: No module named uiGuild (playerSettingModule.LoadGuildBuildingList)")
-		return false
-	PyModules.setattr("uiGuild", "BUILDING_DATA_LIST", [])
-	var BUILDING_DATA_LIST: Array = PyModules.getattr("uiGuild", "BUILDING_DATA_LIST")[1]
-
+	uiGuild.BUILDING_DATA_LIST = []
+	var BUILDING_DATA_LIST: Array = uiGuild.BUILDING_DATA_LIST
 	var handle = app.OpenTextFile(filename)
 	var count = app.GetTextFileLineCount(handle)
 	for i in range(count):
@@ -218,7 +205,6 @@ static func LoadGuildBuildingList(filename) -> bool:
 					continue
 				var itemID = int(data[0])
 				var count_ = data[1]
-				var uiGuild = PyModules.find("uiGuild")
 				if itemID == uiGuild.MATERIAL_STONE_ID:
 					materialList[uiGuild.MATERIAL_STONE_INDEX] = count_
 				elif itemID == uiGuild.MATERIAL_LOG_ID:
@@ -227,7 +213,6 @@ static func LoadGuildBuildingList(filename) -> bool:
 					materialList[uiGuild.MATERIAL_PLYWOOD_INDEX] = count_
 
 		## GuildSymbol is registered together with the ordinary NPCs.
-		var chrmgr = PyModules.find("chrmgr")
 		chrmgr.RegisterRaceSrcName(name, folderName)
 		chrmgr.RegisterRaceName(vnum, name)
 

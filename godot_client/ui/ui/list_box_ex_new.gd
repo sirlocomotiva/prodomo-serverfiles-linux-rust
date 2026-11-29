@@ -2,7 +2,7 @@
 # Generated from the frozen source by the `ui` port's translator and reviewed by hand; the
 # conventions are godot_client/PORTING.md's: `__mem_func__(f)` and `proxy(o)` are a Callable and
 # the object itself (a Callable keeps no object alive), `apply(f, a)` is `f.callv(a)`, Python 2's
-# int `/` and `%` are `ui._py.div` / `ui._py.mod`, and `__del__` is NOTIFICATION_PREDELETE.
+# int `/` and `%` are `UiUtil.div` / `UiUtil.mod`, and `__del__` is NOTIFICATION_PREDELETE.
 extends "res://ui/ui/window.gd"
 
 var viewItemCount
@@ -134,11 +134,11 @@ func __CheckBasePos(pos):
 	height = 0
 	while (height < self.GetHeight()):
 		if (pos >= len(self.itemList)):
-			return ui._py.eq(start_pos, 0)
+			return UiUtil.eq(start_pos, 0)
 		height += self.itemList[pos].GetHeight()
 		pos += 1
 		self.viewItemCount += 1
-	return ui._py.eq(height, self.GetHeight())
+	return UiUtil.eq(height, self.GetHeight())
 
 # ui.py:926 ListBoxExNew.SetBasePos
 func SetBasePos(basePos, forceRefresh = true):
@@ -147,16 +147,16 @@ func SetBasePos(basePos, forceRefresh = true):
 	var stepCount
 	var y
 	var newItem
-	if (ui._py.eq(forceRefresh, false)) and (ui._py.eq(self.basePos, basePos)):
+	if (UiUtil.eq(forceRefresh, false)) and (UiUtil.eq(self.basePos, basePos)):
 		return null
-	for _i1 in ui._py.slice(self.itemList, self.baseIndex, self.baseIndex + self.viewItemCount):
+	for _i1 in UiUtil.slice(self.itemList, self.baseIndex, self.baseIndex + self.viewItemCount):
 		oldItem = _i1
 		oldItem.ResetCurrentHeight()
 		oldItem.Hide()
 	self.basePos = basePos
 	baseIndex = 0
 	while (basePos > 0):
-		basePos -= ui._py.div(self.itemList[baseIndex].GetHeight(), self.stepSize)
+		basePos -= UiUtil.div(self.itemList[baseIndex].GetHeight(), self.stepSize)
 		if (basePos < 0):
 			self.itemList[baseIndex].SetRemoveTop(self.stepSize * abs(basePos))
 			break
@@ -165,16 +165,16 @@ func SetBasePos(basePos, forceRefresh = true):
 	stepCount = 0
 	self.viewItemCount = 0
 	while (baseIndex < len(self.itemList)):
-		stepCount += ui._py.div(self.itemList[baseIndex].GetCurrentHeight(), self.stepSize)
+		stepCount += UiUtil.div(self.itemList[baseIndex].GetCurrentHeight(), self.stepSize)
 		self.viewItemCount += 1
 		if (stepCount > self.viewSteps):
 			self.itemList[baseIndex].SetRemoveBottom(self.stepSize * (stepCount - self.viewSteps))
 			break
-		elif (ui._py.eq(stepCount, self.viewSteps)):
+		elif (UiUtil.eq(stepCount, self.viewSteps)):
 			break
 		baseIndex += 1
 	y = 0
-	for _i2 in ui._py.slice(self.itemList, self.baseIndex, self.baseIndex + self.viewItemCount):
+	for _i2 in UiUtil.slice(self.itemList, self.baseIndex, self.baseIndex + self.viewItemCount):
 		newItem = _i2
 		newItem.SetPosition(0, y)
 		newItem.Show()
@@ -201,16 +201,16 @@ func RemoveAllItems():
 
 # ui.py:979 ListBoxExNew.RemoveItem
 func RemoveItem(delItem):
-	self.maxSteps -= ui._py.div(delItem.GetHeight(), self.stepSize)
+	self.maxSteps -= UiUtil.div(delItem.GetHeight(), self.stepSize)
 	self.itemList.erase(delItem)
 
 # ui.py:983 ListBoxExNew.AppendItem
 func AppendItem(newItem):
-	if (not ui._py.eq(ui._py.mod(newItem.GetHeight(), self.stepSize), 0)):
+	if (not UiUtil.eq(UiUtil.mod(newItem.GetHeight(), self.stepSize), 0)):
 		# import dbg
 		dbg.TraceError("Invalid AppendItem height %d stepSize %d" % [newItem.GetHeight(), self.stepSize])
 		return null
-	self.maxSteps += ui._py.div(newItem.GetHeight(), self.stepSize)
+	self.maxSteps += UiUtil.div(newItem.GetHeight(), self.stepSize)
 	newItem.SetParent(self)
 	self.itemList.append(newItem)
 

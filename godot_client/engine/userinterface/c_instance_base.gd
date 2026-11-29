@@ -3332,25 +3332,102 @@ func NEW_GetInstanceVectorInCircleRange(fSkillDistance: float) -> Array:
 	return out
 
 
+# Helper returning this actor's collision radius in Metin2 cm from its bound 3D ActorInstance
+# (or registered bounding sphere when headless without a 3D node).
+func _GetCollisionRadiusCm() -> float:
+	if m_pkActorNode != null and is_instance_valid(m_pkActorNode):
+		var r_m: float = float(m_pkActorNode.get("collision_radius"))
+		if r_m > 0.0:
+			return r_m * 100.0
+	var r_box: float = (m_v3BoundMax.x - m_v3BoundMin.x) * 0.5
+	return r_box if r_box > 0.0 else 50.0
+
+
+# ActorInstanceCollisionDetection.cpp:578 CActorInstance::TestActorCollision
+func TestActorCollision(rkVictim: CInstanceBase) -> bool:
+	if rkVictim == null or rkVictim == self or rkVictim.IsDead():
+		return false
+	var v_race: int = rkVictim.GetRace()
+	# ENABLE_PETS_WITHOUT_COLLISIONS / ENABLE_SHOPS_WITHOUT_COLLISIONS / ENABLE_MOUNTS_WITHOUT_COLLISIONS
+	if (v_race >= 34001 and v_race <= 34099) or (v_race >= 30000 and v_race <= 30001) or (v_race >= 20101 and v_race <= 20299):
+		return false
+	var v3Next: Vector3 = m_kPPosCur + m_v3Movement
+	var dx_cur: float = rkVictim.m_kPPosCur.x - m_kPPosCur.x
+	var dy_cur: float = rkVictim.m_kPPosCur.y - m_kPPosCur.y
+	var dist_cur_sq: float = dx_cur * dx_cur + dy_cur * dy_cur
+	if dist_cur_sq > 800.0 * 800.0:
+		return false
+	var dx_next: float = rkVictim.m_kPPosCur.x - v3Next.x
+	var dy_next: float = rkVictim.m_kPPosCur.y - v3Next.y
+	var dist_next_sq: float = dx_next * dx_next + dy_next * dy_next
+	var min_dist: float = _GetCollisionRadiusCm() + rkVictim._GetCollisionRadiusCm()
+	if dist_next_sq < min_dist * min_dist and dist_next_sq <= dist_cur_sq:
+		return true
+	return false
+
+
+# InstanceBaseBattle.cpp:504 CInstanceBase::CheckAdvancing
 func CheckAdvancing() -> bool:
 	if IsAffect(AFFECT_INVISIBILITY) and not __MainCanSeeHiddenThing():
 		return false
 	if m_isSkipCollision:
 		return false
-	# Defect: InstanceBaseBattle.cpp:563 divided by float(iStep) when iStep == 0; guarded cleanly.
+	var uCollisionCount: int = 0
+	var mgr: CPythonCharacterManager = CPythonCharacterManager.Instance()
+	for inst_v: Variant in mgr.m_kAliveInstMap.values():
+		var pkInstEach: CInstanceBase = inst_v as CInstanceBase
+		if pkInstEach == null or pkInstEach == self or pkInstEach.m_isSkipCollision or pkInstEach.IsShaman():
+			continue
+		if TestActorCollision(pkInstEach):
+			uCollisionCount += 1
+			if uCollisionCount == 2:
+				BlockMovement()
+				return true
+			# AdjustDynamicCollisionMovement: project out penetration component along victim normal
+			var v3Next: Vector3 = m_kPPosCur + m_v3Movement
+			var dx: float = v3Next.x - pkInstEach.m_kPPosCur.x
+			var dy: float = v3Next.y - pkInstEach.m_kPPosCur.y
+			var dist: float = sqrt(dx * dx + dy * dy)
+			var min_dist: float = _GetCollisionRadiusCm() + pkInstEach._GetCollisionRadiusCm()
+			if dist > 0.001:
+				var push: float = min_dist - dist
+				m_v3Movement.x += (dx / dist) * push
+				m_v3Movement.y += (dy / dist) * push
+			if TestActorCollision(pkInstEach):
+				BlockMovement()
+				return true
+
+	var rkBG: CPythonBackground = CPythonBackground.Instance()
+	# Defect: InstanceBaseBattle.cpp:567 divided by float(iStep) when iStep == 0; guarded cleanly.
 	var iStep: int = int(m_v3Movement.length() / 10.0)
-	if iStep <= 0:
-		return false
+	if iStep > 0:
+		var v3CheckStep: Vector3 = m_v3Movement / float(iStep)
+		var v3CheckPosition: Vector3 = m_kPPosCur
+		for _j in range(iStep):
+			v3CheckPosition += v3CheckStep
+			if rkBG.isAttrOn(v3CheckPosition.x, -v3CheckPosition.y, CPythonBackground.ATTRIBUTE_BLOCK):
+				BlockMovement()
+	var v3NextPosition: Vector3 = m_kPPosCur + m_v3Movement
+	if rkBG.isAttrOn(v3NextPosition.x, -v3NextPosition.y, CPythonBackground.ATTRIBUTE_BLOCK):
+		BlockMovement()
+		return true
 	return false
 
 
+# InstanceBaseBattle.cpp:592 CInstanceBase::CheckAttacking -> ActorInstanceCollisionDetection.cpp:479 AttackingProcess
 func CheckAttacking(rkInstVictim: CInstanceBase) -> bool:
 	if rkInstVictim == null:
 		return false
 	if IsInSafe() or rkInstVictim.IsInSafe():
 		return false
-	return m_isAttacking and IsAttackableInstance(rkInstVictim)
-
+	if rkInstVictim.IsAffect(AFFECT_INVISIBILITY):
+		return false
+	if not m_isAttacking or not IsAttackableInstance(rkInstVictim):
+		return false
+	# Live 3D melee hit-frame collision runs through ActorManager's hit-frame arc against
+	# ActorInstance collision radii; here we check actor sphere contact + melee reach.
+	var reach_cm: float = _GetCollisionRadiusCm() + rkInstVictim._GetCollisionRadiusCm() + 180.0
+	return NEW_GetDistanceFromDestInstance(rkInstVictim) <= reach_cm
 
 # ==============================================================================
 # Effects, Affects, Emoticons, Name/Title Colors (InstanceBaseEffect.cpp)

@@ -11,15 +11,14 @@
 extends RefCounted
 
 @warning_ignore("shadowed_global_identifier")
-static var app = PyModules.find("app")
+static var app: Variant = preload("res://modules/app.gd")
 @warning_ignore("shadowed_global_identifier")
-static var dbg = PyModules.find("dbg")
-@warning_ignore("shadowed_global_identifier")
-static var net = PyModules.find("net")
+static var net: Variant = preload("res://modules/net.gd")
 ## Reached through a variable so that a test can stand in for `LoadLocaleData`, whose
 ## `app.LoadLocaleData` is the game-data port's (see localeInfo.LoadLocaleData).
 @warning_ignore("shadowed_global_identifier")
-static var localeInfo = PyModules.find("localeInfo")
+static var localeInfo: Variant = preload("res://ui/localeInfo.gd")
+static var game_window_factory: Callable = Callable()
 
 var isChrData = 0 # networkmodule.py:81
 
@@ -208,17 +207,13 @@ func SetLoadingPhase():
 # raise` hands an import error to the C++ caller, which writes it: the port writes it with
 # dbg.TraceError and returns.
 func SetGamePhase():
-	var found := PyModules.getattr("game", "GameWindow")
-	if not found[0]:
-		dbg.TraceError("networkModule.SetGamePhase: %s" % found[1])
-		return
 	self.popupWindow.Close()
 
 	self.CloseWarpingPhase()
 
 	if net.GameAlreadyLoaded() and self.gamePhase:
 		#@Fix changing phases olding the old phase alive
-		if not ui._py.eq(self.gamePhase, self.curPhaseWindow):
+		if not UiUtil.eq(self.gamePhase, self.curPhaseWindow):
 			self.curPhaseWindow.Close()
 			self.curPhaseWindow = null
 
@@ -228,7 +223,7 @@ func SetGamePhase():
 			if self.gamePhase.interface and self.gamePhase.interface.wndCharacter:
 				self.gamePhase.interface.wndCharacter.RefreshCharacter()
 	else:
-		self.gamePhase = (found[1] as Script).new(self)
+		self.gamePhase = game_window_factory.call(self) if game_window_factory.is_valid() else game.GameWindow.new(self)
 		self.SetPhaseWindow(self.gamePhase)
 
 
@@ -266,7 +261,7 @@ func CloseWarpingPhase():
 
 # networkmodule.py:371 MainStream.HandleLoadingPhase
 func HandleLoadingPhase():
-	var isWarpingPhase = (net.GameAlreadyLoaded() and ui._py.eq(self.gamePhase, self.curPhaseWindow))
+	var isWarpingPhase = (net.GameAlreadyLoaded() and UiUtil.eq(self.gamePhase, self.curPhaseWindow))
 	if isWarpingPhase:
 		self.UpdateWarpingPhase()
 	else:
@@ -275,7 +270,7 @@ func HandleLoadingPhase():
 
 # networkmodule.py:375 MainStream.HandleLoadingData
 func HandleLoadingData(playerX, playerY):
-	if net.GameAlreadyLoaded() and ui._py.eq(self.gamePhase, self.curPhaseWindow):
+	if net.GameAlreadyLoaded() and UiUtil.eq(self.gamePhase, self.curPhaseWindow):
 		playerSettingModule.RegisterSkill(net.GetMainActorRace(), net.GetMainActorSkillGroup(), net.GetMainActorEmpire())
 		net.StartGame()
 		return

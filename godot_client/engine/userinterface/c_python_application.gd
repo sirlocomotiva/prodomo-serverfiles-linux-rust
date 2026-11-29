@@ -234,6 +234,7 @@ var m_kCmrSpd: SCameraPos = SCameraPos.new()
 var m_DefaultCameraSetting: SCameraSetting = SCameraSetting.new()
 var m_kEventCameraSetting: SCameraSetting = SCameraSetting.new()
 var m_kEndBlendCameraSetting: SCameraSetting = SCameraSetting.new()
+var m_pActiveCamera: Object = null
 # PythonApplicationWebPage.cpp state
 var m_bWebPageVisible := false
 var m_strWebPageURL := ""
@@ -447,8 +448,10 @@ func Process() -> bool:
 	var updatestart := CTimer.ELTimer_GetMSec()
 	# Network I/O
 	m_pyNetworkStream.Process()
-	# m_kGuildMarkUploader.Process(): the guild mark uploader is the guild port's (G5).
-	# m_kGuildMarkDownloader.Process(): the guild mark downloader is the guild port's (G5).
+	if CGuildMarkUploader._instance != null:
+		CGuildMarkUploader._instance.Process()
+	if CGuildMarkDownloader._instance != null:
+		CGuildMarkDownloader._instance.Process()
 	m_kAccountConnector.Process()
 
 	# Input Process: Keyboard
@@ -461,6 +464,12 @@ func Process() -> bool:
 	var res_mgr := CResourceManager.Instance()
 	if res_mgr != null and res_mgr.has_method("Update"):
 		res_mgr.Update()
+	if CPythonBackground._instance != null and CPythonBackground._instance.IsMapReady():
+		CPythonBackground._instance.Update(m_v3CenterPosition.x, m_v3CenterPosition.y, m_v3CenterPosition.z)
+	if CEffectManager._instance != null:
+		CEffectManager._instance.Update()
+	if CFlyingManager._instance != null:
+		CFlyingManager._instance.Update(m_fGlobalElapsedTime if m_fGlobalElapsedTime > 0.0 else 0.016)
 	OnCameraUpdate()
 	OnMouseUpdate()
 	OnUIUpdate()
@@ -730,7 +739,6 @@ func Destroy() -> void:
 	GameType.DefaultFont_Cleanup()
 	m_pyGraphic.Destroy()
 	DestroyCursors()
-	# CMSApplication::Destroy: the window.
 	if m_hWnd != null and is_instance_valid(m_hWnd):
 		m_hWnd.queue_free()
 	m_hWnd = null
@@ -909,7 +917,9 @@ func RenderGame() -> void:
 	CPythonCharacterManager.Instance().Render()
 	CPythonItem.Instance().Render()
 	CFlyingManager.Instance().Render()
-
+	# PythonApplication.cpp:245: RenderGame pushes matrix state before GameWindow.OnRender pops it.
+	if m_pyGraphic != null:
+		m_pyGraphic.PushState()
 
 # PythonApplication.cpp:921 LoadLocaleData (NEW_LOCALE release build)
 static func LoadLocaleData(localePath: String) -> bool:
@@ -1020,8 +1030,21 @@ func GetMousePosition() -> Array:
 # current camera, and these functions take the original's branch for that case.
 
 
+## Registers the active 3D camera (Metin2Camera / CCamera bridge) with CPythonApplication.
+func RegisterCamera(pCamera: Object) -> void:
+	m_pActiveCamera = pCamera
+
+
+func UnregisterCamera(pCamera: Object = null) -> void:
+	if pCamera == null or m_pActiveCamera == pCamera:
+		m_pActiveCamera = null
+
+
 # CCameraManager::Instance().GetCurrentCamera()
 func _GetCurrentCamera() -> Object:
+	if m_pActiveCamera != null and is_instance_valid(m_pActiveCamera):
+		return m_pActiveCamera
+	m_pActiveCamera = null
 	return null
 
 
@@ -1055,20 +1078,52 @@ func __UpdateCamera() -> void:
 			m_kEventCameraSetting.fPitch, m_kEndBlendCameraSetting.fPitch)
 		m_fCameraRotation = _BlendValueByLinear(fElapsedTime, m_fBlendCameraBlendTime,
 			m_kEventCameraSetting.fRotation, m_kEndBlendCameraSetting.fRotation)
+		m_kCmrPos.m_fUpDir = _BlendValueByLinear(fElapsedTime, m_fBlendCameraBlendTime,
+			m_kEventCameraSetting.kCmrPos.m_fUpDir, m_kEndBlendCameraSetting.kCmrPos.m_fUpDir)
+		m_kCmrPos.m_fViewDir = _BlendValueByLinear(fElapsedTime, m_fBlendCameraBlendTime,
+			m_kEventCameraSetting.kCmrPos.m_fViewDir, m_kEndBlendCameraSetting.kCmrPos.m_fViewDir)
+		m_kCmrPos.m_fCrossDir = _BlendValueByLinear(fElapsedTime, m_fBlendCameraBlendTime,
+			m_kEventCameraSetting.kCmrPos.m_fCrossDir, m_kEndBlendCameraSetting.kCmrPos.m_fCrossDir)
+		var pBlendCam := _GetCurrentCamera()
+		if pBlendCam != null:
+			var was_locked: bool = bool(pBlendCam.call("IsLock")) if pBlendCam.has_method("IsLock") else false
+			if was_locked and pBlendCam.has_method("Unlock"):
+				pBlendCam.call("Unlock")
+			if pBlendCam.has_method("SetCenterPositionMetin2"):
+				pBlendCam.call("SetCenterPositionMetin2", m_v3CenterPosition)
+			if pBlendCam.has_method("SetCameraState"):
+				pBlendCam.call("SetCameraState", m_fCameraDistance, m_fCameraPitch, m_fCameraRotation, m_fCameraTargetHeight)
+			if was_locked and pBlendCam.has_method("Lock"):
+				pBlendCam.call("Lock")
+		return
+	elif m_iCameraMode == CAMERA_MODE_STAND:
+		var pStandCam := _GetCurrentCamera()
+		if pStandCam != null:
+			if pStandCam.has_method("SetCenterPositionMetin2"):
+				pStandCam.call("SetCenterPositionMetin2", m_kEventCameraSetting.v3CenterPosition)
+			if pStandCam.has_method("SetCameraState"):
+				pStandCam.call("SetCameraState", m_fCameraDistance, m_fCameraPitch, m_fCameraRotation, m_fCameraTargetHeight)
+		return
 	elif m_iCameraMode == CAMERA_MODE_NORMAL:
+		var moved := false
 		if m_fRotationSpeed != 0.0:
 			m_fCameraRotation += m_fRotationSpeed
+			moved = true
 		if m_fPitchSpeed != 0.0:
 			m_fCameraPitch += m_fPitchSpeed
+			moved = true
 		if m_fZoomSpeed != 0.0:
 			m_fCameraDistance = clampf(m_fCameraDistance * m_fZoomSpeed, 100.0, ms_fCameraMaxDistance)
+			moved = true
 		m_kCmrPos.m_fViewDir += m_kCmrSpd.m_fViewDir
 		m_kCmrPos.m_fCrossDir += m_kCmrSpd.m_fCrossDir
 		m_kCmrPos.m_fUpDir += m_kCmrSpd.m_fUpDir
-	var pMainCamera := _GetCurrentCamera()
-	if pMainCamera == null:
-		return
-
+		var pMainCamera := _GetCurrentCamera()
+		if pMainCamera != null:
+			if moved and pMainCamera.has_method("SetCameraState"):
+				pMainCamera.call("SetCameraState", m_fCameraDistance, m_fCameraPitch, m_fCameraRotation, m_fCameraTargetHeight)
+			if pMainCamera.has_method("IsDraging") and bool(pMainCamera.call("IsDraging")):
+				SkipRenderBuffering(3000)
 
 # PythonApplicationCamera.cpp:100-122
 func SetViewDirCameraSpeed(fSpeed: float) -> void:
@@ -1100,8 +1155,10 @@ func SetCamera(Distance: float, Pitch: float, Rotation: float, fDestinationHeigh
 	var pCurrentCamera := _GetCurrentCamera()
 	if pCurrentCamera == null:
 		return
-	pCurrentCamera.call("SetTargetHeight", fDestinationHeight)
-
+	if pCurrentCamera.has_method("SetCameraState"):
+		pCurrentCamera.call("SetCameraState", Distance, Pitch, Rotation, fDestinationHeight)
+	elif pCurrentCamera.has_method("SetTargetHeight"):
+		pCurrentCamera.call("SetTargetHeight", fDestinationHeight)
 
 # PythonApplicationCamera.cpp:141 CPythonApplication::GetCamera -> [Distance, Pitch, Rotation, DestinationHeight]
 func GetCamera() -> Array:
@@ -1277,7 +1334,12 @@ func SetCameraSetting(c_rCameraSetting: SCameraSetting) -> void:
 	m_fZoomSpeed = 0.0
 	m_fPitchSpeed = 0.0
 	m_fRotationSpeed = 0.0
-
+	var pCurrentCamera := _GetCurrentCamera()
+	if pCurrentCamera != null:
+		if pCurrentCamera.has_method("SetCenterPositionMetin2"):
+			pCurrentCamera.call("SetCenterPositionMetin2", m_v3CenterPosition)
+		if pCurrentCamera.has_method("SetCameraState"):
+			pCurrentCamera.call("SetCameraState", m_fCameraDistance, m_fCameraPitch, m_fCameraRotation, m_fCameraTargetHeight)
 
 # PythonApplicationCamera.cpp:345 CPythonApplication::GetCameraSetting
 func GetCameraSetting() -> SCameraSetting:
@@ -1739,7 +1801,10 @@ func WindowProcedure(event: InputEvent) -> void:
 	if event is InputEventMouse:
 		var kPos: Vector2 = (event as InputEventMouse).position
 		m_kCursorPos = Vector2i(int(kPos.x), int(kPos.y))
+		if event is InputEventMouseMotion:
+			OnMouseMove(m_kCursorPos.x, m_kCursorPos.y)
 	if event is InputEventMouseButton:
+		OnMouseMove(m_kCursorPos.x, m_kCursorPos.y)
 		var e := event as InputEventMouseButton
 		var x := m_kCursorPos.x
 		var y := m_kCursorPos.y

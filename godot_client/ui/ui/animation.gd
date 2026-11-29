@@ -2,36 +2,8 @@
 # Generated from the frozen source by the `ui` port's translator and reviewed by hand; the
 # conventions are godot_client/PORTING.md's: `__mem_func__(f)` and `proxy(o)` are a Callable and
 # the object itself (a Callable keeps no object alive), `apply(f, a)` is `f.callv(a)`, Python 2's
-# int `/` and `%` are `ui._py.div` / `ui._py.mod`, and `__del__` is NOTIFICATION_PREDELETE.
+# int `/` and `%` are `UiUtil.div` / `UiUtil.mod`, and `__del__` is NOTIFICATION_PREDELETE.
 extends RefCounted
-
-# The C++ modules, reached through PyModules at run time (ui/pyscript/py_modules.gd), so that
-# a module or function another port has not written yet is a run-time error where Python
-# would raise, not a compile error. The names are the modules' own.
-@warning_ignore("shadowed_global_identifier")
-static var app = PyModules.find("app")
-@warning_ignore("shadowed_global_identifier")
-static var chr = PyModules.find("chr")
-@warning_ignore("shadowed_global_identifier")
-static var dbg = PyModules.find("dbg")
-@warning_ignore("shadowed_global_identifier")
-static var grp = PyModules.find("grp")
-@warning_ignore("shadowed_global_identifier")
-static var guild = PyModules.find("guild")
-@warning_ignore("shadowed_global_identifier")
-static var ime = PyModules.find("ime")
-@warning_ignore("shadowed_global_identifier")
-static var item = PyModules.find("item")
-@warning_ignore("shadowed_global_identifier")
-static var player = PyModules.find("player")
-@warning_ignore("shadowed_global_identifier")
-static var privateShop = PyModules.find("privateShop")
-@warning_ignore("shadowed_global_identifier")
-static var skill = PyModules.find("skill")
-@warning_ignore("shadowed_global_identifier")
-static var snd = PyModules.find("snd")
-@warning_ignore("shadowed_global_identifier")
-static var wndMgr = PyModules.find("wndMgr")
 
 var element
 var mainElement
@@ -96,7 +68,7 @@ func EnlargeEvent():
 		var _t1 = self.mainElement.GetGlobalPosition()
 		x = _t1[0]
 		y = _t1[1]
-		self.element.SetPosition(x + (ui._py.div(self.animateWidth - self.animateCurrentWidth, 2)), y + (ui._py.div(self.animateHeight - self.animateCurrentHeight, 2)))
+		self.element.SetPosition(x + (UiUtil.div(self.animateWidth - self.animateCurrentWidth, 2)), y + (UiUtil.div(self.animateHeight - self.animateCurrentHeight, 2)))
 		self.element.SetSize(self.animateCurrentWidth, self.animateCurrentHeight)
 	else:
 		self.animateEvent = null
@@ -114,7 +86,7 @@ func ShrinkEvent():
 		var _t1 = self.mainElement.GetGlobalPosition()
 		x = _t1[0]
 		y = _t1[1]
-		self.element.SetPosition(x + (ui._py.div(self.mainElement.GetWidth() - self.animateCurrentWidth, 2)), y + (ui._py.div(self.mainElement.GetHeight() - self.animateCurrentHeight, 2)))
+		self.element.SetPosition(x + (UiUtil.div(self.mainElement.GetWidth() - self.animateCurrentWidth, 2)), y + (UiUtil.div(self.mainElement.GetHeight() - self.animateCurrentHeight, 2)))
 		self.element.SetSize(self.animateCurrentWidth, self.animateCurrentHeight)
 	else:
 		self.animateEvent = null
@@ -123,6 +95,6 @@ func ShrinkEvent():
 # ui.py:7716 Animation.OnUpdate
 func OnUpdate():
 	if self.animateEvent:
-		if (self.animateStartTime < ui._py.clock()):
-			self.animateStartTime = ui._py.clock() + self.animateTime
+		if (self.animateStartTime < UiUtil.clock()):
+			self.animateStartTime = UiUtil.clock() + self.animateTime
 			self.animateEvent.call()

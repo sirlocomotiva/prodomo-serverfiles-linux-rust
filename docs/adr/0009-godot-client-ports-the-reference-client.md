@@ -54,3 +54,10 @@ generated from it, and scenarios as proof. The Godot client is ported the same w
 - The existing hand-built windows are deleted as the ported windows replace them.
 - Gates gain the Godot checks (`tools/gates.sh`), and the ledger records client sections as it
   does server sections.
+
+## Amendments
+
+- **2026-11-29 (ADR-0011):** Supersedes the clause that the Godot client reads the original
+  `uiscript/*.py` files at run time. All 143 valid layouts are compiled ahead of time to pure
+  GDScript under `godot_client/ui/layouts/` (`UILayouts`, loaded by `ui.UILayoutLoader`), and no
+  Python runtime or evaluator ships in the client.

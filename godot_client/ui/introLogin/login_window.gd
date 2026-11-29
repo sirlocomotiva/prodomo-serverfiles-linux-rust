@@ -6,11 +6,9 @@
 extends "res://ui/ui/script_window.gd"
 
 @warning_ignore("shadowed_global_identifier")
-static var net = PyModules.find("net")
+static var net: Variant = preload("res://modules/net.gd")
 @warning_ignore("shadowed_global_identifier")
-static var ServerStateChecker = PyModules.find("ServerStateChecker")
-@warning_ignore("shadowed_global_identifier")
-static var systemSetting = PyModules.find("systemSetting")
+static var ServerStateChecker: Variant = preload("res://modules/ServerStateChecker.gd")
 
 var ChannelButtons
 var SelectedChannel
@@ -137,7 +135,7 @@ func OnLoginFailure(error):
 
 # intrologin.py:288 LoginWindow.__LoadScript
 func __LoadScript():
-	var pyScrLoader = ui.PythonScriptLoader.new()
+	var pyScrLoader = ui.UILayoutLoader.new()
 	pyScrLoader.LoadScriptFile(self, "uiscript/LoginWindow.py")
 	self.Background = self.GetChild("Background")
 	self.LoginButton = self.GetChild("LoginButton")
@@ -449,7 +447,7 @@ func OnUpdate():
 
 # `localeInfo.<name>.format(*args)`; a format error is written and the text kept.
 static func _Format(name: String, args: Array) -> String:
-	var r := py.format(str(localeInfo.Get(name)), args)
+	var r := UiUtil.format(str(localeInfo.Get(name)), args)
 	if not r[0]:
 		push_error("%s.format: %s" % [name, r[1]])
 		return str(localeInfo.Get(name))

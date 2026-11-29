@@ -2,7 +2,7 @@
 # Generated from the frozen source by the `ui` port's translator and reviewed by hand; the
 # conventions are godot_client/PORTING.md's: `__mem_func__(f)` and `proxy(o)` are a Callable and
 # the object itself (a Callable keeps no object alive), `apply(f, a)` is `f.callv(a)`, Python 2's
-# int `/` and `%` are `ui._py.div` / `ui._py.mod`, and `__del__` is NOTIFICATION_PREDELETE.
+# int `/` and `%` are `UiUtil.div` / `UiUtil.mod`, and `__del__` is NOTIFICATION_PREDELETE.
 extends "res://ui/ui/window.gd"
 
 var SCROLLBAR_WIDTH = 13 # ui.py:6270
@@ -91,9 +91,9 @@ class MiddleBar extends "res://ui/ui/drag_button.gd":
 		minHeight = (self.top.GetHeight() + self.bottom.GetHeight()) + self.middle.GetHeight()
 		height = max(minHeight, height)
 		super.SetSize(10, height)
-		scale = ui._py.div(height - minHeight, 2)
+		scale = UiUtil.div(height - minHeight, 2)
 		extraScale = 0
-		if (ui._py.eq(ui._py.mod(height - minHeight, 2), 1)):
+		if (UiUtil.eq(UiUtil.mod(height - minHeight, 2), 1)):
 			extraScale = 1
 		self.topScale.SetRenderingRect(0, 0, 0, scale - 1)
 		self.middle.SetPosition(0, self.top.GetHeight() + scale)
@@ -204,7 +204,7 @@ func SetPos(pos, moveEvent = true):
 	pos = min(1.0, pos)
 	newPos = float(self.pageSize) * pos
 	self.middleBar.SetPosition(self.SCROLL_BTN_XDIST, int(newPos) + self.SCROLL_BTN_YDIST)
-	if (ui._py.eq(moveEvent, true)):
+	if (UiUtil.eq(moveEvent, true)):
 		self.OnMove()
 
 # ui.py:6445 ScrollBarNew.OnMove
@@ -213,7 +213,7 @@ func OnMove():
 	var yLocal
 	if self.lockFlag:
 		return null
-	if (ui._py.eq(0, self.pageSize)):
+	if (UiUtil.eq(0, self.pageSize)):
 		return null
 	var _t1 = self.middleBar.GetLocalPosition()
 	xLocal = _t1[0]

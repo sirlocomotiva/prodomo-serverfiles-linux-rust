@@ -68,14 +68,18 @@ hold the reasoning. Do not reopen them without the owner.
 - **ADR-0009: the Godot client is a port of the Reference client** (2026-11-28). The Reference
   client's C++ source and Python UI are frozen under `client/` and never modified. `godot_client/`
   ports it layer for layer under the original's names: the engine, the Python modules the C++
-  exports (`godot_client/modules/`), and the `root/*.py` UI (`godot_client/ui/`). The original
-  `uiscript` layouts are read, not ported by hand. A Client Parity row is proven by a headless
-  Godot test that plays through the client, not one that writes records by hand. ADR-0008
-  applies to the client too. macOS only.
+  exports (`godot_client/modules/`), and the `root/*.py` UI (`godot_client/ui/`). A Client Parity
+  row is proven by a headless Godot test that plays through the client, not one that writes records
+  by hand. ADR-0008 applies to the client too. macOS only. (Amended by ADR-0011.)
 - **ADR-0010: PM2V1 is the Godot client's default transport** (2026-11-28). The Rewrite accepts
   PM2V1 and legacy TEA on the same ports; the records inside are the Reference client's. The
   server side lands as its own section with RFC test vectors and no `#[allow]` before the Godot
   client depends on it.
+- **ADR-0011: the Godot client is pure GDScript with zero Python runtime or `.py` execution**
+  (2026-11-29). Supersedes ADR-0009's runtime `uiscript/*.py` evaluation clause. All 143 valid UI
+  layouts are converted ahead of time to pure compiled GDScript under `godot_client/ui/layouts/`
+  (`UILayouts`, loaded by `ui.UILayoutLoader`). `godot_client/ui/pyscript/` and `PyModules`
+  reflection are removed; all UI scripts call native GDScript `class_name` modules directly.
 
 Further owner decisions, recorded in `CONTEXT.md` and `docs/STATUS.md`:
 

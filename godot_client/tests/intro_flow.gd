@@ -293,8 +293,8 @@ func _install_doubles() -> void:
 	exception.app = AppDouble
 	introLoading.LoadingWindow.background = BackgroundDouble
 	introLoading.LoadingWindow.loading = LoadingDouble
-	PyModules.override("game", {"GameWindow": FakeGame})
-	PyModules.override("chat", {"Clear": func() -> void: _chat_clears += 1})
+	networkModule.MainStream.game_window_factory = func(stream: Variant) -> Variant: return FakeGame.new(stream)
+	chat._test_clear_hook = func() -> void: _chat_clears += 1
 	_canvas = UICanvas.new()
 	_canvas.size = Vector2(SCREEN_W, SCREEN_H)
 	ime.ms_pEvent = CWindowManager.Instance()
@@ -323,8 +323,8 @@ func _restore_doubles() -> void:
 	introLogin.LoginWindow.ServerStateChecker = _saved["lw.ssc"]
 	introLoading.LoadingWindow.background = _saved["ld.background"]
 	introLoading.LoadingWindow.loading = _saved["ld.loading"]
-	PyModules.override("game", null)
-	PyModules.override("chat", null)
+	networkModule.MainStream.game_window_factory = Callable()
+	chat._test_clear_hook = Callable()
 	_canvas.free()
 
 

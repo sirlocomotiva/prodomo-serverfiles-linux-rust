@@ -33,6 +33,7 @@ func _run() -> void:
 	_test_app_all_113()
 	_test_system_module()
 	await _test_prototype_scene_boot_and_phases()
+	await _test_main_scene_cutover()
 	await _test_prototype_run_app_loop()
 	print("RESULT: %d failed" % _failures)
 	quit(0 if _failures == 0 else 1)
@@ -490,6 +491,34 @@ func _test_prototype_scene_boot_and_phases() -> void:
 	_check(CPythonApplication.Instance() == null and prototype.mainStream == null,
 		"prototype.tscn teardown destroys CPythonApplication and MainStream cleanly")
 
+
+
+func _test_main_scene_cutover() -> void:
+	var packed: PackedScene = load("res://scenes/main.tscn")
+	_check(packed != null, "scenes/main.tscn loads as PackedScene")
+	var scene_node := packed.instantiate()
+	root.add_child(scene_node)
+	await process_frame
+
+	var rkApp := CPythonApplication.Instance()
+	var stream: Object = prototype.mainStream
+	_check(rkApp != null and rkApp.m_hWnd != null,
+		"main.tscn boots CPythonApplication and creates _MSWindow")
+	_check(scene_node.get_node_or_null("World3D/MapOutdoor") != null
+		and scene_node.get_node_or_null("World3D/ActorManager") != null
+		and scene_node.get_node_or_null("World3D/Metin2Camera") != null,
+		"main.tscn mounts World3D (MapOutdoor, ActorManager, Metin2Camera)")
+	_check(CPythonBackground.Instance()._map_outdoor != null
+		and CEffectManager.Instance()._effect_node != null,
+		"main.tscn attaches 3D nodes to CPythonBackground and CEffectManager")
+	_check(stream != null and stream.get("curPhaseWindow") != null,
+		"main.tscn starts ported MainStream in LogoWindow phase")
+
+	root.remove_child(scene_node)
+	scene_node.free()
+	_check(CPythonApplication.Instance() == null and prototype.mainStream == null
+		and CPythonBackground.Instance()._map_outdoor == null,
+		"main.tscn teardown destroys app and detaches 3D nodes cleanly")
 
 func _test_prototype_run_app_loop() -> void:
 	var host := Node.new()

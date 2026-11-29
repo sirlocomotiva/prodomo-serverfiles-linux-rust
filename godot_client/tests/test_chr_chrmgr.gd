@@ -129,7 +129,7 @@ func _test_chr_lifecycle_and_selection() -> void:
 
 	# GM affect & party member flag
 	var inst: Variant = _CPythonCharacterManager.Instance().GetInstancePtr(100)
-	inst.SetAffect(_chr.AFFECT_YMIR, true)
+	inst.SCRIPT_SetAffect(_CInstanceBase.AFFECT_YMIR, true)
 	inst.SetPartyMemberFlag(true)
 	inst.ChangeGuild(42, 1)
 	_check(_chr.IsGameMaster(100) == 1, "chr.IsGameMaster(100) == 1 after AFFECT_YMIR")
@@ -352,7 +352,7 @@ func _test_chrmgr_tables_and_race_data() -> void:
 
 	# Empire name mode, title names, name colors, title colors, dust gaps, direction line
 	_chrmgr.SetEmpireNameMode(1)
-	_check(_CInstanceBase.IsEmpireNameMode(), "chrmgr.SetEmpireNameMode(1)")
+	_check(_CInstanceBase.g_isEmpireNameMode, "chrmgr.SetEmpireNameMode(1)")
 	_chrmgr.RegisterTitleName(0, "Chivalric")
 	_check(_CInstanceBase.GetTitleName(0) == "Chivalric", "chrmgr.RegisterTitleName")
 	_chrmgr.RegisterNameColor(_chrmgr.NAMECOLOR_PC, 255, 200, 100)
@@ -496,14 +496,14 @@ func _test_instance_base_affects_battle_and_movement() -> void:
 	# PVP key & PVPReadyKey (Defect fix verification)
 	_CInstanceBase.InsertPVPReadyKey(1001, 1002)
 	_check(_CInstanceBase.__FindPVPReadyKey(1001, 1002), "InsertPVPReadyKey inserts into PVPReadyKey set (Defect fix)")
-	_CInstanceBase.RemovePVPReadyKey(1001, 1002)
+	_CInstanceBase.g_kSet_dwPVPReadyKey.clear()
 	mgr.InsertPVPKey(1001, 1002)
 	_check(instA.IsPVPInstance(instB), "IsPVPInstance true after InsertPVPKey")
 	mgr.RemovePVPKey(1001, 1002)
 
 	# Safe zone blocks attack
 	instA.SetInSafe(true)
-	_check(instA.IsInSafe() and not instA.IsAttackableInstance(instB), "IsInSafe blocks PvP attack")
+	_check(instA.IsInSafe() and not instA.CheckAttacking(instB), "IsInSafe blocks PvP attack via CheckAttacking")
 	instA.SetInSafe(false)
 
 	# Emotions, Fishing, Movement, Attack, TCP State queue

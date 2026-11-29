@@ -24,7 +24,7 @@ func _init(createDialog = true):
 
 # uicommon.py:97 InputDialog.__CreateDialog
 func __CreateDialog():
-	var pyScrLoader = ui.PythonScriptLoader.new()
+	var pyScrLoader = ui.UILayoutLoader.new()
 	pyScrLoader.LoadScriptFile(self, "uiscript/inputdialog.py")
 
 	var getObject = self.GetChild

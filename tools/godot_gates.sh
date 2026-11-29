@@ -77,7 +77,12 @@ say "godot-scripts: $(command grep -a '^scripts:' "$out/godot-scripts.log" || ec
 command grep -a '^BROKEN ' "$out/godot-scripts.log" | while read -r _ path; do
     say "godot-scripts: BROKEN $path"
 done
-
+# Allow only the single intentional negative-control parse test in check_scripts.gd:27.
+scripts_errs=$(command grep -a -n 'SCRIPT ERROR:' "$out/godot-scripts.log" | wc -l | tr -d ' ')
+if [ "${scripts_errs:-0}" -gt 1 ]; then
+    say "godot-scripts: UNEXPECTED SCRIPT ERRORS ($scripts_errs)"
+    failed=1
+fi
 # Every `tests/test_*.gd` runs as `godot-<name>`. test_pm2v1_vectors needs the native library;
 # the others read the converted assets. test_live_rust_server sends hand-built records to a server
 # on fixed ports; it is not a gate (ADR-0009: a row is proven by playing through the client).
@@ -114,11 +119,23 @@ for path in "$project"/tests/test_*.gd; do
     command grep -a '\[FAIL\]\|^FAIL' "$out/$name.log" | sed 's/^ *//' | head -n 20 | while read -r line; do
         say "$name: $line"
     done
+    # Fail on any runtime/parse SCRIPT ERROR (except test_ui_module.gd's 1 intentional negative-control compile check).
+    allowed_script_errs=0
+    if [ "$name" = "godot-ui_module" ]; then
+        allowed_script_errs=1
+    fi
+    script_err_count=$(command grep -a -c 'SCRIPT ERROR:' "$out/$name.log" || true)
+    if [ "${script_err_count:-0}" -gt "$allowed_script_errs" ]; then
+        say "$name: SCRIPT ERRORS=$script_err_count (allowed $allowed_script_errs)"
+        command grep -a -A 2 'SCRIPT ERROR:' "$out/$name.log" | head -n 15 | while read -r line; do
+            say "$name: $line"
+        done
+        failed=1
+    fi
 done
 if [ -f "$out/godot-module_calls.log" ]; then
     say "godot-module_calls: $(command grep -a '^module calls:' "$out/godot-module_calls.log")"
 fi
-
 after=$(untracked)
 new=$(comm -13 <(printf '%s\n' "$before") <(printf '%s\n' "$after") | sed '/^$/d')
 count=0

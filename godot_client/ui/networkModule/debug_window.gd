@@ -12,8 +12,6 @@
 #   a class that defines its own handler (Button) keeps it.
 extends "res://ui/ui/script_window.gd"
 
-@warning_ignore("shadowed_global_identifier")
-static var net = PyModules.find("net")
 
 var stream
 var autoUpdate
@@ -66,7 +64,7 @@ func LoadDefaultWindow():
 	self.infotips.SetOutline()
 	self.infotips.SetFontName("Arial:24")
 	self.infotips.SetText("F5 MANUAL-REFRESH - F6 AUTOMATIC-REFRESH - F7 HIDE TIPS")
-	self.infotips.SetPosition(ui._py.div(wndMgr.GetScreenWidth(), 2) - ui._py.div(self.infotips.GetTextSize()[0], 2), 20)
+	self.infotips.SetPosition(UiUtil.div(wndMgr.GetScreenWidth(), 2) - UiUtil.div(self.infotips.GetTextSize()[0], 2), 20)
 	self.infotips.Show()
 	self.updatetips = ui.TextLine_.new()
 	self.updatetips.SetParent(self.blackboard)
@@ -74,7 +72,7 @@ func LoadDefaultWindow():
 	self.updatetips.SetOutline()
 	self.updatetips.SetFontName("Arial:20")
 	self.updatetips.SetText("AUTOREFRESH STATUS: %s" % ("ON" if self.autoUpdate else "OFF"))
-	self.updatetips.SetPosition(ui._py.div(wndMgr.GetScreenWidth(), 2) - ui._py.div(self.updatetips.GetTextSize()[0], 2), 40)
+	self.updatetips.SetPosition(UiUtil.div(wndMgr.GetScreenWidth(), 2) - UiUtil.div(self.updatetips.GetTextSize()[0], 2), 40)
 	self.updatetips.Show()
 	self.debugtips = ui.TextLine_.new()
 	self.debugtips.SetParent(self.blackboard)
@@ -82,7 +80,7 @@ func LoadDefaultWindow():
 	self.debugtips.SetOutline()
 	self.debugtips.SetFontName("Arial:20")
 	self.debugtips.SetText("ScreenWidth {}, ScreenHeight {}, MouseX {}, MouseY {}")
-	self.debugtips.SetPosition(ui._py.div(wndMgr.GetScreenWidth(), 2) - ui._py.div(self.debugtips.GetTextSize()[0], 2), 60)
+	self.debugtips.SetPosition(UiUtil.div(wndMgr.GetScreenWidth(), 2) - UiUtil.div(self.debugtips.GetTextSize()[0], 2), 60)
 	self.debugtips.Show()
 	self.squaretips = ui.TextLine_.new()
 	self.squaretips.SetParent(self.blackboard)
@@ -90,7 +88,7 @@ func LoadDefaultWindow():
 	self.squaretips.SetOutline()
 	self.squaretips.SetFontName("Arial:20")
 	self.squaretips.SetText("Selected Box: Pos [xxx,xxx],[xxx,xxx] Size [xxx,xxx]")
-	self.squaretips.SetPosition(ui._py.div(wndMgr.GetScreenWidth(), 2) - ui._py.div(self.squaretips.GetTextSize()[0], 2), 80)
+	self.squaretips.SetPosition(UiUtil.div(wndMgr.GetScreenWidth(), 2) - UiUtil.div(self.squaretips.GetTextSize()[0], 2), 80)
 	self.squaretips.Hide()
 	self.squarebox = ui.Box.new("CURTAIN") #top ui
 	self.squarebox.AddFlag("attach")
@@ -186,13 +184,11 @@ static func _ClientDir() -> String:
 
 # networkmodule.py:568 DebugWindow.LoadWindow: any error is written, not raised.
 func LoadWindow():
-	var path := _ClientDir().path_join("DebugWindow.py")
-	var f := FileAccess.open(path, FileAccess.READ)
-	if f == null:
+	if not UILayouts.has_layout("DebugWindow"):
 		dbg.TraceError("MakeWindow::LoadWindow Error: [Errno 2] No such file or directory: 'DebugWindow.py'")
 		return
-	var pyScrLoader = ui.PythonScriptLoader.new()
-	pyScrLoader.LoadScriptData(self, f.get_buffer(f.get_length()).get_string_from_utf8())
+	var pyScrLoader = ui.UILayoutLoader.new()
+	pyScrLoader.LoadScriptFile(self, "DebugWindow")
 
 
 # networkmodule.py:575 DebugWindow.Open
@@ -239,13 +235,13 @@ func Refresh():
 
 # networkmodule.py:606 DebugWindow.OnKeyDown
 func OnKeyDown(key):
-	if ui._py.eq(app.DIK_F5, key):
+	if UiUtil.eq(app.DIK_F5, key):
 		self.Refresh()
-	elif ui._py.eq(app.DIK_F6, key):
+	elif UiUtil.eq(app.DIK_F6, key):
 		self.autoUpdate = not self.autoUpdate
 		self.updatetips.SetText("AUTOREFRESH STATUS: %s" % ("ON" if self.autoUpdate else "OFF"))
 		dbg.LogBox("AutoUpdate %s" % ("activated" if self.autoUpdate else "disabled"))
-	elif ui._py.eq(app.DIK_F7, key):
+	elif UiUtil.eq(app.DIK_F7, key):
 		self.hideTipUI = not self.hideTipUI
 		if self.hideTipUI:
 			self.infotips.Hide()
@@ -264,11 +260,11 @@ func OnKeyDown(key):
 # networkmodule.py:626 DebugWindow.OnUpdate
 func OnUpdate():
 	if self.autoUpdate:
-		if self.lastUpdate < ui._py.clock():
+		if self.lastUpdate < UiUtil.clock():
 			self.Refresh()
-			self.lastUpdate = ui._py.clock() + 1
-	if self.debugUpdate < ui._py.clock():
-		self.debugUpdate = ui._py.clock() + 0.05
+			self.lastUpdate = UiUtil.clock() + 1
+	if self.debugUpdate < UiUtil.clock():
+		self.debugUpdate = UiUtil.clock() + 0.05
 		self.RefreshDebugInfo()
 		if self.mousePress:
 			var mouse = wndMgr.GetMousePosition()

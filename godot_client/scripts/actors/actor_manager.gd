@@ -37,6 +37,8 @@ var _pending_skill_target_vid: int = 0
 var _pending_skill_range_m: float = 1.7
 var _pending_skill_dashed: bool = false
 var _pending_skill_hits: Array[Dictionary] = []
+var _pending_melee_hits: Array[Dictionary] = []
+var _next_melee_swing_id: int = 1
 var _last_skill_cast_vfx: Dictionary = {} # vid: int -> {"vnum": int, "time": float}
 var _attack_cooldown_left: float = 0.0
 var _move_send_timer: float = 0.0
@@ -96,12 +98,15 @@ func bind_world(p_map_outdoor: Node3D, p_collision_world: CollisionWorld, p_effe
 	effect_manager = p_effect_manager
 	camera_rig = p_camera_rig
 	game_hud = p_game_hud
-	if effect_manager != null:
-		for vid_v in actors.keys():
-			var a: ActorInstance = actors[vid_v]
-			if is_instance_valid(a):
+	for vid_v in actors.keys():
+		var a: ActorInstance = actors[vid_v]
+		if is_instance_valid(a):
+			if effect_manager != null:
 				a.set_effect_manager(effect_manager)
-
+			if collision_world != null:
+				a.set_collision_world(collision_world)
+			if map_outdoor != null:
+				a.set_map_outdoor(map_outdoor)
 # ==============================================================================
 # Public Query & Control API
 # ==============================================================================
@@ -151,6 +156,7 @@ func clear_all() -> void:
 	_auto_attack_vid = 0
 	_clear_pending_skill()
 	_pending_skill_hits.clear()
+	_pending_melee_hits.clear()
 	_last_skill_cast_vfx.clear()
 	_highlighted_target_vid = 0
 	_pending_visual_vids.clear()
@@ -256,8 +262,12 @@ func _on_actor_added(info: Dictionary) -> void:
 	_actors_container.add_child(actor)
 	if effect_manager != null:
 		actor.set_effect_manager(effect_manager)
+	if collision_world != null:
+		actor.set_collision_world(collision_world)
+	if map_outdoor != null:
+		actor.set_map_outdoor(map_outdoor)
+	actor.motion_event_triggered.connect(_on_actor_motion_event.bind(actor))
 	actor.init_from_info(info)
-	# Snap spawn position cleanly onto terrain/building ground height
 	var spawn_p: Vector3 = info.get("pos", Vector3.ZERO)
 	if collision_world != null:
 		spawn_p.y = collision_world.get_ground_height(spawn_p.x, spawn_p.z, spawn_p.y)
@@ -370,6 +380,7 @@ func _on_actor_died(vid: int) -> void:
 	if vid == main_vid:
 		_clear_pending_skill()
 		_pending_skill_hits.clear()
+		_pending_melee_hits.clear()
 	if vid == _pending_skill_target_vid:
 		_clear_pending_skill()
 	if PlayerState and PlayerState.target_vid == vid:
@@ -637,6 +648,9 @@ func _process_main_player_control(main_a: ActorInstance, delta: float) -> void:
 						if tv > 0:
 							NetClient.send_attack(sv, tv)
 			hi -= 1
+
+	# 0.5. Tick scheduled hit-frame melee attack windows (CG_ATTACK type=0 for all victims in arc)
+	_tick_pending_melee_hits(main_a, delta)
 
 	var typing: bool = _is_text_input_focused()
 	var move_dir := Vector3.ZERO
@@ -930,31 +944,24 @@ func _handle_world_left_click(screen_pos: Vector2) -> void:
 # Combat Helpers (Combo Melee, Skills, Nearest Pickup)
 # ==============================================================================
 
+# GameLib/ActorInstanceCollisionDetection.cpp:355 + UserInterface/PythonPlayerEventHandler.cpp:135
 func _perform_main_melee_attack(main_a: ActorInstance, explicit_target: ActorInstance) -> void:
-	_attack_cooldown_left = main_a.get_attack_cooldown()
+	if main_a._race_mgr == null:
+		main_a._race_mgr = race_manager
 	var used_combo: int = main_a.play_attack()
+	_attack_cooldown_left = main_a.get_attack_cooldown()
 
-	# Gather alive hostile candidates (monsters & metin stones)
-	var candidates: Array = []
-	for vid_v in actors.keys():
-		var a: ActorInstance = actors[vid_v]
-		if is_instance_valid(a) and not a.is_main and not a.is_dead:
-			if a.actor_type == ActorInstance.TYPE_MONSTER or a.actor_type == ActorInstance.TYPE_STONE:
-				candidates.append(a)
-
-	var hits: Array = []
-	if collision_world != null:
-		hits = collision_world.check_melee_arc(
-			main_a.global_position, main_a.get_forward_dir(),
-			MELEE_ATTACK_RANGE_M + 0.45, 78.0, candidates
-		)
+	# Gather alive hostile candidates (monsters & metin stones) for initial facing/selection
+	var candidates: Array = _gather_melee_candidates()
+	var melee_range: float = MELEE_ATTACK_RANGE_M + 0.45
+	var hits: Array = _intersect_melee_arc(main_a.global_position, main_a.get_forward_dir(), melee_range, 78.0, candidates)
 
 	var victim: ActorInstance = explicit_target
 	if victim == null and not hits.is_empty():
 		victim = hits[0] as ActorInstance
 	if victim == null and PlayerState and PlayerState.target_vid > 0:
 		var t_actor: ActorInstance = get_actor(PlayerState.target_vid)
-		if t_actor != null and not t_actor.is_dead and (t_actor.actor_type == ActorInstance.TYPE_MONSTER or t_actor.actor_type == ActorInstance.TYPE_STONE):
+		if t_actor != null and not t_actor.is_dead and _is_melee_attackable(t_actor):
 			if _flat_dist(main_a.global_position, t_actor.global_position) <= MELEE_ATTACK_RANGE_M + t_actor.collision_radius + 0.6:
 				victim = t_actor
 
@@ -977,13 +984,241 @@ func _perform_main_melee_attack(main_a: ActorInstance, explicit_target: ActorIns
 	if effect_manager != null:
 		effect_manager.spawn_weapon_slash(main_a.global_position, main_a.target_yaw, used_combo, used_combo == 4)
 
-	# CG_ATTACK's type byte is the skill vnum; 0 is a plain melee hit. The server reads any
-	# non-zero value as a skill cast (legacy CInputMain::Attack, input_main.cpp:1931) and drops
-	# it unless that skill is usable, so the combo step must never go here. The original client
-	# sends SendAttackPacket(0, victim) from OnHit, and only when a victim was struck.
-	if victim != null:
-		NetClient.send_attack(0, victim.vid)
+	# Schedule hit-frame CG_ATTACK(0, victim.vid) delivery from .msa AttackingStartTime..AttackingEndTime
+	# scaled by attack_speed (ActorInstanceCollisionDetection.cpp:355-465).
+	var mdata: Dictionary = main_a.get_current_motion_data()
+	if mdata.is_empty() and race_manager != null:
+		mdata = race_manager.resolve_melee_motion_data(main_a.race, used_combo, main_a.weapon_vnum, main_a.mount_vnum > 0)
 
+	var speed_scale: float = clampf(float(main_a.attack_speed) / 100.0, 0.8, 2.4)
+	var hit_limit: int = int(mdata.get("hit_limit_count", 0))
+	var windows: Array[Dictionary] = []
+
+	var hit_data_v: Variant = mdata.get("hit_data", null)
+	if hit_data_v is Array:
+		for hd_v in (hit_data_v as Array):
+			if hd_v is Dictionary:
+				var hd: Dictionary = hd_v as Dictionary
+				var hs: float = float(hd.get("attacking_start_time", 0.0))
+				var he: float = float(hd.get("attacking_end_time", hs))
+				if hs > 0.0 or he > 0.0:
+					windows.append({"start": hs, "end": maxf(hs, he), "hit_limit": hit_limit})
+
+	if windows.is_empty():
+		var events_v: Variant = mdata.get("motion_events", null)
+		if events_v is Array:
+			for ev_v in (events_v as Array):
+				if ev_v is Dictionary:
+					var ev: Dictionary = ev_v as Dictionary
+					if int(ev.get("event_type", 0)) == RaceManager.MOTION_EVENT_TYPE_SPECIAL_ATTACKING:
+						var est: float = float(ev.get("start_time", 0.0))
+						var edur: float = maxf(0.0, float(ev.get("duration", 0.0)))
+						var elimit: int = int(ev.get("hit_limit_count", hit_limit))
+						windows.append({"start": est, "end": est + edur, "hit_limit": elimit})
+
+	if windows.is_empty():
+		if bool(mdata.get("has_msa", false)):
+			var ast: float = float(mdata.get("attacking_start_time", 0.0))
+			var aet: float = float(mdata.get("attacking_end_time", ast))
+			windows.append({"start": ast, "end": maxf(ast, aet), "hit_limit": hit_limit})
+		else:
+			# Clean fallback hit-frame delay when no .msa exists
+			windows.append({"start": 0.16, "end": 0.30, "hit_limit": hit_limit})
+
+	var swing_id: int = _next_melee_swing_id
+	_next_melee_swing_id += 1
+	var swing_hit_vids: Dictionary = {}
+	var explicit_vid: int = explicit_target.vid if (explicit_target != null and is_instance_valid(explicit_target)) else 0
+	var has_immediate: bool = false
+
+	for win in windows:
+		var raw_start: float = float(win["start"])
+		var raw_end: float = maxf(raw_start, float(win["end"]))
+		var start_delay: float = maxf(0.0, raw_start / speed_scale)
+		var end_delay: float = maxf(start_delay, raw_end / speed_scale)
+		if start_delay <= 0.0:
+			has_immediate = true
+		_pending_melee_hits.append({
+			"swing_id": swing_id,
+			"combo": used_combo,
+			"start_delay": start_delay,
+			"end_delay": end_delay,
+			"elapsed": 0.0,
+			"hit_limit": int(win["hit_limit"]),
+			"range_m": melee_range,
+			"half_angle_deg": 78.0,
+			"explicit_target_vid": explicit_vid,
+			"hit_vids": swing_hit_vids,
+		})
+
+	if has_immediate:
+		_tick_pending_melee_hits(main_a, 0.0)
+
+
+## Deterministic test helper to schedule a pending melee hit window directly.
+func schedule_melee_hit_for_test(start_delay: float, end_delay: float = -1.0, hit_limit: int = 0,
+		range_m: float = -1.0, half_angle_deg: float = 78.0, explicit_target_vid: int = 0) -> Dictionary:
+	var swing_id: int = _next_melee_swing_id
+	_next_melee_swing_id += 1
+	var sd: float = maxf(0.0, start_delay)
+	var ed: float = sd if end_delay < 0.0 else maxf(sd, end_delay)
+	var rng: float = (MELEE_ATTACK_RANGE_M + 0.45) if range_m <= 0.0 else range_m
+	var entry: Dictionary = {
+		"swing_id": swing_id,
+		"combo": 1,
+		"start_delay": sd,
+		"end_delay": ed,
+		"elapsed": 0.0,
+		"hit_limit": hit_limit,
+		"range_m": rng,
+		"half_angle_deg": half_angle_deg,
+		"explicit_target_vid": explicit_target_vid,
+		"hit_vids": {},
+	}
+	_pending_melee_hits.append(entry)
+	if sd <= 0.0:
+		var main_a: ActorInstance = get_main_actor()
+		if main_a != null and not main_a.is_dead:
+			_tick_pending_melee_hits(main_a, 0.0)
+	return entry
+
+
+## Advances pending melee hit windows and returns victim VIDs that received CG_ATTACK(0, vid).
+func tick_pending_melee_hits(delta: float) -> Array[int]:
+	return _tick_pending_melee_hits(get_main_actor(), delta)
+
+
+func _tick_pending_melee_hits(main_a: ActorInstance, delta: float) -> Array[int]:
+	var sent_vids: Array[int] = []
+	if _pending_melee_hits.is_empty():
+		return sent_vids
+	if main_a == null or not is_instance_valid(main_a) or main_a.is_dead:
+		_pending_melee_hits.clear()
+		return sent_vids
+
+	var candidates: Array = _gather_melee_candidates()
+	var attacker_pos: Vector3 = main_a.global_position if main_a.is_inside_tree() else main_a.position
+	var fwd_dir: Vector3 = main_a.get_forward_dir()
+
+	var i: int = _pending_melee_hits.size() - 1
+	while i >= 0:
+		var entry: Dictionary = _pending_melee_hits[i]
+		var elapsed: float = float(entry.get("elapsed", 0.0)) + delta
+		entry["elapsed"] = elapsed
+		var start_d: float = float(entry.get("start_delay", 0.0))
+		var end_d: float = float(entry.get("end_delay", start_d))
+		var hit_limit: int = int(entry.get("hit_limit", 0))
+		var max_hits: int = hit_limit if hit_limit > 0 else 32
+		var hit_vids: Dictionary = entry.get("hit_vids", {}) as Dictionary
+
+		if elapsed >= start_d and hit_vids.size() < max_hits:
+			var rng: float = float(entry.get("range_m", MELEE_ATTACK_RANGE_M + 0.45))
+			var half_ang: float = float(entry.get("half_angle_deg", 78.0))
+			var hits: Array = _intersect_melee_arc(attacker_pos, fwd_dir, rng, half_ang, candidates)
+
+			var exp_vid: int = int(entry.get("explicit_target_vid", 0))
+			if exp_vid > 0:
+				var exp_actor: ActorInstance = get_actor(exp_vid)
+				if exp_actor != null and _is_melee_attackable(exp_actor) and not hits.has(exp_actor):
+					var epos: Vector3 = exp_actor.global_position if exp_actor.is_inside_tree() else exp_actor.position
+					if _flat_dist(attacker_pos, epos) <= rng + exp_actor.collision_radius + 0.6:
+						hits.append(exp_actor)
+
+			# CG_ATTACK's type byte is the skill vnum; 0 is a plain melee hit (input_main.cpp:1931).
+			# Send for EVERY intersected victim in the arc, respecting HitLimitCount and deduping per swing.
+			for v_obj in hits:
+				if hit_vids.size() >= max_hits:
+					break
+				var victim: ActorInstance = v_obj as ActorInstance
+				if victim == null or not is_instance_valid(victim) or victim.is_dead or victim.is_main:
+					continue
+				if not _is_melee_attackable(victim):
+					continue
+				if hit_vids.has(victim.vid):
+					continue
+				hit_vids[victim.vid] = true
+				if NetClient != null:
+					NetClient.send_attack(0, victim.vid)
+				sent_vids.append(victim.vid)
+
+		if elapsed >= end_d or hit_vids.size() >= max_hits:
+			_pending_melee_hits.remove_at(i)
+		i -= 1
+	return sent_vids
+
+
+func _is_melee_attackable(a: ActorInstance) -> bool:
+	if a == null or not is_instance_valid(a) or a.is_main or a.is_dead:
+		return false
+	return a.actor_type == ActorInstance.TYPE_MONSTER or a.actor_type == ActorInstance.TYPE_STONE or _is_attackable_actor(a)
+
+
+func _gather_melee_candidates() -> Array:
+	var candidates: Array = []
+	for vid_v in actors.keys():
+		var a: ActorInstance = actors[vid_v]
+		if _is_melee_attackable(a):
+			candidates.append(a)
+	return candidates
+
+
+func _intersect_melee_arc(attacker_pos: Vector3, forward_dir: Vector3, range_m: float, half_angle_deg: float, candidates: Array) -> Array:
+	if collision_world != null and is_instance_valid(collision_world):
+		return collision_world.check_melee_arc(attacker_pos, forward_dir, range_m, half_angle_deg, candidates)
+	return _check_melee_arc_fallback(attacker_pos, forward_dir, range_m, half_angle_deg, candidates)
+
+
+static func _check_melee_arc_fallback(attacker_pos: Vector3, forward_dir: Vector3, range_m: float, half_angle_deg: float, candidates: Array) -> Array:
+	var fwd := Vector2(forward_dir.x, forward_dir.z)
+	if fwd.length_squared() < 1e-6:
+		fwd = Vector2(0.0, 1.0)
+	else:
+		fwd = fwd.normalized()
+	var cos_half: float = cos(deg_to_rad(clampf(half_angle_deg, 1.0, 180.0)))
+	var scored: Array[Dictionary] = []
+	for cand in candidates:
+		var a: ActorInstance = cand as ActorInstance
+		if a == null or not is_instance_valid(a) or a.is_dead:
+			continue
+		var cpos: Vector3 = a.global_position if a.is_inside_tree() else a.position
+		if absf(cpos.y - attacker_pos.y) > 2.8:
+			continue
+		var delta_2d := Vector2(cpos.x - attacker_pos.x, cpos.z - attacker_pos.z)
+		var dist: float = delta_2d.length()
+		if dist > range_m + a.collision_radius:
+			continue
+		if dist > maxf(0.35, a.collision_radius * 0.8):
+			var dir_2d: Vector2 = delta_2d / dist
+			if dir_2d.dot(fwd) < cos_half:
+				continue
+		scored.append({"cand": a, "dist": dist})
+	scored.sort_custom(func(x: Dictionary, y: Dictionary) -> bool: return float(x["dist"]) < float(y["dist"]))
+	var res: Array = []
+	for s_entry in scored:
+		res.append(s_entry["cand"])
+	return res
+
+
+# GameLib/GameEventManager.cpp:15 CGameEventManager::ProcessEventScreenWaving
+func _on_actor_motion_event(motion_event: Dictionary, actor: ActorInstance) -> void:
+	if actor == null or not is_instance_valid(actor):
+		return
+	var etype: int = int(motion_event.get("event_type", 0))
+	if etype == RaceManager.MOTION_EVENT_TYPE_SCREEN_WAVING:
+		if camera_rig == null or not camera_rig.has_method(&"add_shake"):
+			return
+		var main_a: ActorInstance = get_main_actor()
+		var range_cm: float = float(motion_event.get("affecting_range", 0))
+		if range_cm > 0.0 and main_a != null and actor != main_a:
+			var range_m: float = range_cm * 0.01
+			var main_p: Vector3 = main_a.global_position if main_a.is_inside_tree() else main_a.position
+			var act_p: Vector3 = actor.global_position if actor.is_inside_tree() else actor.position
+			if main_p.distance_squared_to(act_p) > range_m * range_m:
+				return
+		var power: float = float(motion_event.get("power", 100))
+		var dur: float = clampf(float(motion_event.get("duration", 0.2)), 0.05, 1.5)
+		var shake_amt: float = clampf(power / 1000.0, 0.05, 0.45)
+		camera_rig.call(&"add_shake", shake_amt, dur)
 func _clear_pending_skill() -> void:
 	_pending_skill_vnum = 0
 	_pending_skill_target_vid = 0

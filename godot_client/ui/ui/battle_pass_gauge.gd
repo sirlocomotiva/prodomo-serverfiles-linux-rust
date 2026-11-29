@@ -2,7 +2,7 @@
 # Generated from the frozen source by the `ui` port's translator and reviewed by hand; the
 # conventions are godot_client/PORTING.md's: `__mem_func__(f)` and `proxy(o)` are a Callable and
 # the object itself (a Callable keeps no object alive), `apply(f, a)` is `f.callv(a)`, Python 2's
-# int `/` and `%` are `ui._py.div` / `ui._py.mod`, and `__del__` is NOTIFICATION_PREDELETE.
+# int `/` and `%` are `UiUtil.div` / `UiUtil.mod`, and `__del__` is NOTIFICATION_PREDELETE.
 extends "res://ui/ui/window.gd"
 
 const SLOT_WIDTH = 16 # ui.py:4047
@@ -93,7 +93,7 @@ func MakeGauge(width, color):
 
 # ui.py:4120 BattlePassGauge.SetColor
 func SetColor(color):
-	if (ui._py.eq(self.currentGaugeColor, color)):
+	if (UiUtil.eq(self.currentGaugeColor, color)):
 		return null
 	self.currentGaugeColor = color
 	self.imgGauge.LoadImage(("d:/ymir work/battle_pass/gauge/gauge_" + color) + ".tga")
@@ -153,12 +153,12 @@ func SetToolTipText(text, x = 0, y = -19):
 func SetFormToolTipText(type, text, x, y):
 	var toolTip
 	if not self.ToolTipText:
-		toolTip = ui._py.call0(ui.createToolTipWindowDict[type])
+		toolTip = UiUtil.call0(ui.createToolTipWindowDict[type])
 		toolTip.SetParent(self)
 		toolTip.SetSize(0, 0)
 		toolTip.SetHorizontalAlignCenter()
 		toolTip.SetOutline()
 		toolTip.Hide()
-		toolTip.SetPosition(x + (ui._py.div(self.GetWidth(), 2)), y)
+		toolTip.SetPosition(x + (UiUtil.div(self.GetWidth(), 2)), y)
 		self.ToolTipText = toolTip
 	self.ToolTipText.SetText(text)

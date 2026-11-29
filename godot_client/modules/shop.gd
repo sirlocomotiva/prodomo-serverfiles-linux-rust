@@ -121,7 +121,7 @@ static func GetPrivateShopItemPrice(bItemWindowType: int, wItemSlotIndex: int) -
 
 
 # PythonShop.cpp:428 shopBuildPrivateShop
-static func BuildPrivateShop(szName: String) -> void:
+static func BuildPrivateShop(szName: String, _iDays: int = 0) -> void:
 	CPythonShop.Instance().BuildPrivateShop(szName)
 
 

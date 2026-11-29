@@ -784,15 +784,12 @@ static func RunPythonFile(szFileName: String) -> int:
 	var stem := szFileName.get_file().get_basename()
 	if stem.is_empty():
 		return 0
-	var mod: Variant = PyModules.find(stem)
-	if mod != null:
-		if mod is Script and (mod as Script).has_method("RunApp"):
-			mod.call("RunApp")
-		return 1
 	var gd_path := "res://ui/%s.gd" % stem
 	if ResourceLoader.exists(gd_path):
 		var scr: Variant = load(gd_path)
 		if scr != null:
+			if scr is Script and (scr as Script).has_method("RunApp"):
+				scr.call("RunApp")
 			return 1
 	return 0
 

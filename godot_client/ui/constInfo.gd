@@ -10,20 +10,6 @@ class_name constInfo
 ## `set_reg` / `get_reg` kept their values in the Windows registry under HKEY_CURRENT_USER\
 ## SOFTWARE\XERTH; the macOS port keeps them in `user://registry.cfg`, section REG_PATH.
 
-# The C++ modules, reached through PyModules at run time (ui/pyscript/py_modules.gd), so that
-# a module or function another port has not written yet is a run-time error where Python
-# would raise, not a compile error. The names are the modules' own.
-@warning_ignore("shadowed_global_identifier")
-static var app = PyModules.find("app")
-@warning_ignore("shadowed_global_identifier")
-static var chrmgr = PyModules.find("chrmgr")
-@warning_ignore("shadowed_global_identifier")
-static var item = PyModules.find("item")
-@warning_ignore("shadowed_global_identifier")
-static var net = PyModules.find("net")
-@warning_ignore("shadowed_global_identifier")
-static var player = PyModules.find("player")
-
 static var HIDDEN_BODY_COSTUME # constinfo.py:3
 static var HIDDEN_HAIR_COSTUME # constinfo.py:4
 static var HIDDEN_SASH_COSTUME # constinfo.py:5
@@ -427,7 +413,7 @@ static func GET_ACCESSORY_MATERIAL_VNUM(vnum, subType):
 	var EAR_ITEM_VNUM_BASE
 	var type
 	ret = vnum
-	item_base = (py.div(vnum, 10)) * 10
+	item_base = (UiUtil.div(vnum, 10)) * 10
 	for _i1 in JewelAccessoryInfos:
 		info = _i1
 		if (item.ARMOR_WRIST == subType):
@@ -450,9 +436,9 @@ static func GET_ACCESSORY_MATERIAL_VNUM(vnum, subType):
 	elif (item.ARMOR_EAR == subType):
 		EAR_ITEM_VNUM_BASE = 17000
 		ret -= EAR_ITEM_VNUM_BASE
-	type = py.div(ret, 20)
+	type = UiUtil.div(ret, 20)
 	if (type < 0) or (type >= len(ACCESSORY_MATERIAL_LIST)):
-		type = py.div(ret - 170, 20)
+		type = UiUtil.div(ret - 170, 20)
 		if (type < 0) or (type >= len(ACCESSORY_MATERIAL_LIST)):
 			return 0
 	return ACCESSORY_MATERIAL_LIST[type]
@@ -555,8 +541,8 @@ static func NumberToStrRomanNumerals(number):
 		var arabic: int = pair[0]
 		var roman: String = pair[1]
 		# (factor, number) = divmod(number, arabic); `roman * factor` is "" for factor <= 0.
-		var factor = py.div(number, arabic)
-		number = py.mod(number, arabic)
+		var factor = UiUtil.div(number, arabic)
+		number = UiUtil.mod(number, arabic)
 		result += roman.repeat(maxi(factor, 0))
 	return result
 
@@ -589,12 +575,9 @@ static func get_reg(name, default = null):
 	return str(cfg.get_value(REG_PATH, name))
 
 
-## `getattr(constInfo, name)` for PyModules (ui/pyscript/py_modules.gd), which reads a module's
-## constants and functions but not its static variables, where this module keeps its state:
-## `[true, value]` or `[false, message]`.
+## Read a static variable or method of constInfo by name: `[true, value]` or `[false, message]`.
 static func getattr(name: String) -> Array:
 	var script: Script = load("res://ui/constInfo.gd")
-	# A script's static variables are in its object property list (not get_script_property_list).
 	for property: Dictionary in script.get_property_list():
 		if property["name"] == name and (property["usage"] & PROPERTY_USAGE_SCRIPT_VARIABLE):
 			return [true, script.get(name)]
@@ -602,3 +585,10 @@ static func getattr(name: String) -> Array:
 		if method["name"] == name:
 			return [true, Callable(constInfo, name)]
 	return [false, "'module' object has no attribute '%s'" % name]
+
+
+static func Get(name: String, default_val = null) -> Variant:
+	var found := getattr(name)
+	if found[0]:
+		return found[1]
+	return default_val

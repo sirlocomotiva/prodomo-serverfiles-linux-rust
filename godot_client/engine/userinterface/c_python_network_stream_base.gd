@@ -535,34 +535,38 @@ func UploadMark(c_szImageFileName: String) -> int:
 	gs_nextDownloadMarkTime = 0
 
 	var uError := [ERROR_UNKNOWN]
-	var connected: Variant = _CallInstance("CGuildMarkUploader", "Connect", [m_kMarkAuth["m_kNetAddr"],
-		m_kMarkAuth["m_dwHandle"], m_kMarkAuth["m_dwRandomKey"], m_dwGuildID, c_szImageFileName, uError],
-		false)
-	if not bool(connected):
+	var connected: bool = false
+	if s_kInstanceDoubles.has("CGuildMarkUploader"):
+		connected = bool(_CallInstance("CGuildMarkUploader", "Connect", [m_kMarkAuth["m_kNetAddr"],
+			m_kMarkAuth["m_dwHandle"], m_kMarkAuth["m_dwRandomKey"], m_dwGuildID, c_szImageFileName, uError],
+			false))
+	else:
+		connected = CGuildMarkUploader.Instance().ConnectMark(m_kMarkAuth["m_kNetAddr"],
+			m_kMarkAuth["m_dwHandle"], m_kMarkAuth["m_dwRandomKey"], m_dwGuildID, c_szImageFileName, uError)
+	if not connected:
 		return __MarkUploadError(int(uError[0]))
 
 	__DownloadMark()
 
-	var markID: Variant = _CallInstance("CGuildMarkManager", "GetMarkID", [m_dwGuildID], null)
-	var invalid: Variant = _CallFree("CGuildMarkManager", "INVALID_MARK_ID", [], null)
-	if markID != null and invalid != null and markID == invalid:
+	var markID: int = CGuildMarkManager.INVALID_MARK_ID
+	if s_kInstanceDoubles.has("CGuildMarkManager"):
+		markID = int(_CallInstance("CGuildMarkManager", "GetMarkID", [m_dwGuildID], CGuildMarkManager.INVALID_MARK_ID))
+	else:
+		markID = CGuildMarkManager.Instance().GetMarkID(m_dwGuildID)
+	if markID == CGuildMarkManager.INVALID_MARK_ID:
 		return ERROR_MARK_CHECK_NEED_RECONNECT
 	return ERROR_NONE
 
 
 # PythonNetworkStream.cpp:250 and :285 the CGuildMarkUploader error switch.
 static func __MarkUploadError(uError: int) -> int:
-	var uploader := _GlobalClass("CGuildMarkUploader")
-	if uploader == null:
-		return ERROR_UNKNOWN
-	var c: Dictionary = uploader.get_script_constant_map()
-	if uError == int(c.get("ERROR_CONNECT", -1)):
+	if uError == CGuildMarkUploader.ERROR_CONNECT:
 		return ERROR_CONNECT_MARK_SERVER
-	if uError == int(c.get("ERROR_LOAD", -1)):
+	if uError == CGuildMarkUploader.ERROR_LOAD:
 		return ERROR_LOAD_MARK
-	if uError == int(c.get("ERROR_WIDTH", -1)):
+	if uError == CGuildMarkUploader.ERROR_WIDTH:
 		return ERROR_MARK_WIDTH
-	if uError == int(c.get("ERROR_HEIGHT", -1)):
+	if uError == CGuildMarkUploader.ERROR_HEIGHT:
 		return ERROR_MARK_HEIGHT
 	return ERROR_UNKNOWN
 
@@ -570,10 +574,15 @@ static func __MarkUploadError(uError: int) -> int:
 # PythonNetworkStream.cpp:279 CPythonNetworkStream::UploadSymbol
 func UploadSymbol(c_szImageFileName: String) -> int:
 	var uError := [ERROR_UNKNOWN]
-	var connected: Variant = _CallInstance("CGuildMarkUploader", "ConnectToSendSymbol",
-		[m_kMarkAuth["m_kNetAddr"], m_kMarkAuth["m_dwHandle"], m_kMarkAuth["m_dwRandomKey"],
-		m_dwGuildID, c_szImageFileName, uError], false)
-	if not bool(connected):
+	var connected: bool = false
+	if s_kInstanceDoubles.has("CGuildMarkUploader"):
+		connected = bool(_CallInstance("CGuildMarkUploader", "ConnectToSendSymbol",
+			[m_kMarkAuth["m_kNetAddr"], m_kMarkAuth["m_dwHandle"], m_kMarkAuth["m_dwRandomKey"],
+			m_dwGuildID, c_szImageFileName, uError], false))
+	else:
+		connected = CGuildMarkUploader.Instance().ConnectToSendSymbol(m_kMarkAuth["m_kNetAddr"],
+			m_kMarkAuth["m_dwHandle"], m_kMarkAuth["m_dwRandomKey"], m_dwGuildID, c_szImageFileName, uError)
+	if not connected:
 		return __MarkUploadError(int(uError[0]))
 	return ERROR_NONE
 
@@ -584,15 +593,22 @@ func __DownloadMark() -> void:
 	if curTime < gs_nextDownloadMarkTime:
 		return
 	gs_nextDownloadMarkTime = curTime + 60000 * 3
-	_CallInstance("CGuildMarkDownloader", "Connect", [m_kMarkAuth["m_kNetAddr"],
-		m_kMarkAuth["m_dwHandle"], m_kMarkAuth["m_dwRandomKey"]])
+	if s_kInstanceDoubles.has("CGuildMarkDownloader"):
+		_CallInstance("CGuildMarkDownloader", "Connect", [m_kMarkAuth["m_kNetAddr"],
+			m_kMarkAuth["m_dwHandle"], m_kMarkAuth["m_dwRandomKey"]])
+	else:
+		CGuildMarkDownloader.Instance().ConnectMark(m_kMarkAuth["m_kNetAddr"],
+			m_kMarkAuth["m_dwHandle"], m_kMarkAuth["m_dwRandomKey"])
 
 
 # PythonNetworkStream.cpp:321 CPythonNetworkStream::__DownloadSymbol
 func __DownloadSymbol(c_rkVec_dwGuildID: Array) -> void:
-	_CallInstance("CGuildMarkDownloader", "ConnectToRecvSymbol", [m_kMarkAuth["m_kNetAddr"],
-		m_kMarkAuth["m_dwHandle"], m_kMarkAuth["m_dwRandomKey"], c_rkVec_dwGuildID])
-
+	if s_kInstanceDoubles.has("CGuildMarkDownloader"):
+		_CallInstance("CGuildMarkDownloader", "ConnectToRecvSymbol", [m_kMarkAuth["m_kNetAddr"],
+			m_kMarkAuth["m_dwHandle"], m_kMarkAuth["m_dwRandomKey"], c_rkVec_dwGuildID])
+	else:
+		CGuildMarkDownloader.Instance().ConnectToRecvSymbol(m_kMarkAuth["m_kNetAddr"],
+			m_kMarkAuth["m_dwHandle"], m_kMarkAuth["m_dwRandomKey"], c_rkVec_dwGuildID)
 
 # PythonNetworkStream.cpp:327 CPythonNetworkStream::SetPhaseWindow
 func SetPhaseWindow(ePhaseWnd: int, poPhaseWnd: Variant) -> void:

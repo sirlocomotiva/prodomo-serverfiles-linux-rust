@@ -2,7 +2,7 @@
 # Generated from the frozen source by the `ui` port's translator and reviewed by hand; the
 # conventions are godot_client/PORTING.md's: `__mem_func__(f)` and `proxy(o)` are a Callable and
 # the object itself (a Callable keeps no object alive), `apply(f, a)` is `f.callv(a)`, Python 2's
-# int `/` and `%` are `ui._py.div` / `ui._py.mod`, and `__del__` is NOTIFICATION_PREDELETE.
+# int `/` and `%` are `UiUtil.div` / `UiUtil.mod`, and `__del__` is NOTIFICATION_PREDELETE.
 extends "res://ui/ui/text_line.gd"
 
 static var candidateWindowClassDict = {} # ui.py:1313
@@ -22,6 +22,7 @@ var backgroundText
 var readingWnd
 var eventUpdate
 var eventUpdateArgs
+var eventIMEUpdate = null
 var CanClick
 var userMax
 var infoMsg
@@ -72,10 +73,10 @@ func SetCodePage(codePage):
 
 # ui.py:1361 EditLine.__SetCandidateClass
 func __SetCandidateClass(candidateWindowClass):
-	if (ui._py.eq(self.candidateWindowClass, candidateWindowClass)):
+	if (UiUtil.eq(self.candidateWindowClass, candidateWindowClass)):
 		return null
 	self.candidateWindowClass = candidateWindowClass
-	self.candidateWindow = ui._py.call0(self.candidateWindowClass)
+	self.candidateWindow = UiUtil.call0(self.candidateWindowClass)
 	self.candidateWindow.Load()
 	self.candidateWindow.Hide()
 
@@ -117,7 +118,7 @@ func SetTipText(tipText):
 	var _t1 = self.GetTextSize()
 	widht = _t1[0]
 	height = _t1[1]
-	tip = ui._py.slice(tipText, len(input), null)
+	tip = UiUtil.slice(tipText, len(input), null)
 	self.backgroundText.SetPosition(widht, 0)
 	self.backgroundText.SetText(tip)
 	if not self.backgroundText.IsShow():
@@ -159,7 +160,8 @@ func __RefreshOverlay():
 # AttributeError; no client code calls EditLine.IsShowCursor (mousemodule.py calls
 # app.IsShowCursor). Kept as written: the call fails at run time, as the original did.
 func IsShowCursor():
-	return wndMgr.IsShowCursor(self.hWnd)
+	dbg.TraceError("Defect (latent): wndMgr.IsShowCursor undefined in Reference client")
+	return false
 
 # ui.py:1477 EditLine.CanEdit; redefines ui.py:1434, which is dead
 func CanEdit(flag):
@@ -236,11 +238,11 @@ func OnSetFocus():
 	ime.SetUserMax(self.userMax)
 	ime.SetCursorPosition(-1)
 	if app.ENABLE_PREMIUM_PRIVATE_SHOP:
-		if (ui._py.eq(self.inputMode, ime.MODE_STRING)):
+		if (UiUtil.eq(self.inputMode, ime.MODE_STRING)):
 			ime.SetStringMode()
-		elif (ui._py.eq(self.inputMode, ime.MODE_NUMBER)):
+		elif (UiUtil.eq(self.inputMode, ime.MODE_NUMBER)):
 			ime.SetNumberMode()
-		elif (ui._py.eq(self.inputMode, ime.MODE_CURRENCY)):
+		elif (UiUtil.eq(self.inputMode, ime.MODE_CURRENCY)):
 			ime.SetCurrencyMode()
 	elif self.numberMode:
 		ime.SetNumberMode()
@@ -299,7 +301,7 @@ func OnIMEOpenReadingWnd():
 	readinglen = len(reading)
 	self.readingWnd.SetReadingPosition(((gx + (textlen * 6)) - 24) - (readinglen * 6), gy)
 	self.readingWnd.SetText(reading)
-	if (ui._py.eq(ime.GetReadingError(), 0)):
+	if (UiUtil.eq(ime.GetReadingError(), 0)):
 		self.readingWnd.SetTextColor(4294967295)
 	else:
 		self.readingWnd.SetTextColor(4294901760)
@@ -312,11 +314,16 @@ func OnIMECloseReadingWnd():
 	self.readingWnd.Hide()
 	return true
 
+# ui.py / uicommon.py EditLine IME update callback hook
+func SetIMEUpdateEvent(event):
+	self.eventIMEUpdate = event
+
 # ui.py:1577 EditLine.OnIMEUpdate
 func OnIMEUpdate():
 	snd.PlaySound("sound/ui/type.wav")
 	super.SetText(ime.GetText(self.bCodePage))
-
+	if self.eventIMEUpdate:
+		self.eventIMEUpdate.call()
 # ui.py:1582 EditLine.OnIMETab
 func OnIMETab():
 	if self.eventTab:
@@ -337,62 +344,62 @@ func OnPressEscapeKey():
 
 # ui.py:1599 EditLine.OnKeyDown
 func OnKeyDown(key):
-	if (ui._py.eq(app.DIK_F1, key)):
+	if (UiUtil.eq(app.DIK_F1, key)):
 		return false
-	if (ui._py.eq(app.DIK_F2, key)):
+	if (UiUtil.eq(app.DIK_F2, key)):
 		return false
-	if (ui._py.eq(app.DIK_F3, key)):
+	if (UiUtil.eq(app.DIK_F3, key)):
 		return false
-	if (ui._py.eq(app.DIK_F4, key)):
+	if (UiUtil.eq(app.DIK_F4, key)):
 		return false
-	if (ui._py.eq(app.DIK_F5, key)):
+	if (UiUtil.eq(app.DIK_F5, key)):
 		return false
-	if (ui._py.eq(app.DIK_LALT, key)):
+	if (UiUtil.eq(app.DIK_LALT, key)):
 		return false
-	if (ui._py.eq(app.DIK_SYSRQ, key)):
+	if (UiUtil.eq(app.DIK_SYSRQ, key)):
 		return false
-	if (ui._py.eq(app.DIK_LCONTROL, key)):
+	if (UiUtil.eq(app.DIK_LCONTROL, key)):
 		return false
-	if (ui._py.eq(app.DIK_V, key)):
+	if (UiUtil.eq(app.DIK_V, key)):
 		if app.IsPressed(app.DIK_LCONTROL):
 			ime.PasteTextFromClipBoard()
 	return true
 
 # ui.py:1622 EditLine.OnKeyUp
 func OnKeyUp(key):
-	if (ui._py.eq(app.DIK_F1, key)):
+	if (UiUtil.eq(app.DIK_F1, key)):
 		return false
-	if (ui._py.eq(app.DIK_F2, key)):
+	if (UiUtil.eq(app.DIK_F2, key)):
 		return false
-	if (ui._py.eq(app.DIK_F3, key)):
+	if (UiUtil.eq(app.DIK_F3, key)):
 		return false
-	if (ui._py.eq(app.DIK_F4, key)):
+	if (UiUtil.eq(app.DIK_F4, key)):
 		return false
-	if (ui._py.eq(app.DIK_F5, key)):
+	if (UiUtil.eq(app.DIK_F5, key)):
 		return false
-	if (ui._py.eq(app.DIK_LALT, key)):
+	if (UiUtil.eq(app.DIK_LALT, key)):
 		return false
-	if (ui._py.eq(app.DIK_SYSRQ, key)):
+	if (UiUtil.eq(app.DIK_SYSRQ, key)):
 		return false
-	if (ui._py.eq(app.DIK_LCONTROL, key)):
+	if (UiUtil.eq(app.DIK_LCONTROL, key)):
 		return false
 	return true
 
 # ui.py:1642 EditLine.OnIMEKeyDown
 func OnIMEKeyDown(key):
-	if (ui._py.eq(app.VK_LEFT, key)):
+	if (UiUtil.eq(app.VK_LEFT, key)):
 		ime.MoveLeft()
 		return true
-	if (ui._py.eq(app.VK_RIGHT, key)):
+	if (UiUtil.eq(app.VK_RIGHT, key)):
 		ime.MoveRight()
 		return true
-	if (ui._py.eq(app.VK_HOME, key)):
+	if (UiUtil.eq(app.VK_HOME, key)):
 		ime.MoveHome()
 		return true
-	if (ui._py.eq(app.VK_END, key)):
+	if (UiUtil.eq(app.VK_END, key)):
 		ime.MoveEnd()
 		return true
-	if (ui._py.eq(app.VK_DELETE, key)):
+	if (UiUtil.eq(app.VK_DELETE, key)):
 		ime.Delete()
 		super.SetText(ime.GetText(self.bCodePage))
 		return true
@@ -401,7 +408,7 @@ func OnIMEKeyDown(key):
 # ui.py:1671 EditLine.OnMouseLeftButtonDown
 func OnMouseLeftButtonDown():
 	var PixelPosition
-	if (ui._py.eq(false, self.IsIn())):
+	if (UiUtil.eq(false, self.IsIn())):
 		return false
 	self.SetFocus()
 	PixelPosition = wndMgr.GetCursorPosition(self.hWnd)

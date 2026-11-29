@@ -1,6 +1,6 @@
 extends SceneTree
-## The G2 exit test: the original layout files, loaded through the ported `ui.ScriptWindow` and
-## `ui.PythonScriptLoader`, give the windows the original would give.
+## The G2 exit test: the compiled pure-GDScript layouts (`ui/layouts/`, ADR-0011), loaded
+## through `ui.ScriptWindow` and `ui.UILayoutLoader`, give the windows the original would give.
 ##
 ## 1. Every layout file in `tests/golden/uiscript_windows.json` (146 files), at both screen sizes
 ##    it records, loads through `PythonScriptLoader.LoadScriptFile` with the window manager's
@@ -304,7 +304,6 @@ func _test_layouts() -> void:
 	if typeof(golden) != TYPE_DICTIONARY:
 		return
 	var ui_script: Script = load("res://ui/ui.gd")
-	var wnd: Variant = PyModules.find("wndMgr")
 	var wm: Object = CWindowManager.Instance()
 	var files: Dictionary = golden["files"]
 	# CPythonApplication::LoadLocaleData (PythonApplication.cpp:1095, NEW_LOCALE) loads the
@@ -322,12 +321,12 @@ func _test_layouts() -> void:
 			var wh := size.split("x")
 			var sw := int(wh[0])
 			var sh := int(wh[1])
-			wnd.SetScreenSize(sw, sh)
+			wndMgr.SetScreenSize(sw, sh)
 			wm.SetResolution(sw, sh)
 			var expected: Dictionary = sizes[size]
 			_log.take()
 			var window: Variant = ui_script.ScriptWindow.new()
-			var loader: Variant = ui_script.PythonScriptLoader.new()
+			var loader: Variant = ui_script.UILayoutLoader.new()
 			loader.LoadScriptFile(window, vpath)
 			var errors := _log.take()
 			var load_errors := Array(errors).filter(func(e: String) -> bool:
@@ -458,10 +457,10 @@ func _test_pixels() -> void:
 	canvas.size = Vector2(800, 600)
 	vp.add_child(canvas)
 	await process_frame
-	PyModules.find("wndMgr").SetScreenSize(800, 600)
+	wndMgr.SetScreenSize(800, 600)
 	CWindowManager.Instance().SetResolution(800, 600)
 	var window: Variant = ui_script.ScriptWindow.new()
-	var loader: Variant = ui_script.PythonScriptLoader.new()
+	var loader: Variant = ui_script.UILayoutLoader.new()
 	loader.LoadScriptFile(window, "uiscript/loginwindow.py")
 	window.Show()
 	var bg: Variant = window.GetChild("Background")

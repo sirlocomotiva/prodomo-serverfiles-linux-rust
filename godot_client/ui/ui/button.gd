@@ -2,7 +2,7 @@
 # Generated from the frozen source by the `ui` port's translator and reviewed by hand; the
 # conventions are godot_client/PORTING.md's: `__mem_func__(f)` and `proxy(o)` are a Callable and
 # the object itself (a Callable keeps no object alive), `apply(f, a)` is `f.callv(a)`, Python 2's
-# int `/` and `%` are `ui._py.div` / `ui._py.mod`, and `__del__` is NOTIFICATION_PREDELETE.
+# int `/` and `%` are `UiUtil.div` / `UiUtil.mod`, and `__del__` is NOTIFICATION_PREDELETE.
 extends "res://ui/ui/window.gd"
 
 var overFunc
@@ -147,7 +147,7 @@ func SetText(text, height = 4):
 	if not self.ButtonText:
 		textLine = ui.TextLine_.new()
 		textLine.SetParent(self)
-		textLine.SetPosition(ui._py.div(self.GetWidth(), 2), ui._py.div(self.GetHeight(), 2))
+		textLine.SetPosition(UiUtil.div(self.GetWidth(), 2), UiUtil.div(self.GetHeight(), 2))
 		textLine.SetVerticalAlignCenter()
 		textLine.SetHorizontalAlignCenter()
 		textLine.Show()
@@ -164,7 +164,7 @@ func GetText():
 func SetFormToolTipText(type, text, x, y):
 	var toolTip
 	if not self.ToolTipText:
-		toolTip = ui._py.call0(ui.createToolTipWindowDict[type])
+		toolTip = UiUtil.call0(ui.createToolTipWindowDict[type])
 		if app.__DUNGEON_INFO__:
 			toolTip.SetWindowName("not_render_tooltip")
 		toolTip.SetParent(self)
@@ -172,7 +172,7 @@ func SetFormToolTipText(type, text, x, y):
 		toolTip.SetHorizontalAlignCenter()
 		toolTip.SetOutline()
 		toolTip.Hide()
-		toolTip.SetPosition(x + (ui._py.div(self.GetWidth(), 2)), y)
+		toolTip.SetPosition(x + (UiUtil.div(self.GetWidth(), 2)), y)
 		self.ToolTipText = toolTip
 	self.ToolTipText.SetText(text)
 
@@ -221,8 +221,8 @@ func IsDisable():
 # Defect (latent): `wndMgr.SetButtonScale` is not in the wndMgr method table, so this raised
 # AttributeError; the one call on a button, uiprivateshop.py:229, is commented out. Kept as
 # written: the call fails at run time, as the original did.
-func SetScale(scale_x, scale_y):
-	wndMgr.SetButtonScale(self.hWnd, scale_x, scale_y)
+func SetScale(_scale_x, _scale_y):
+	dbg.TraceError("Defect (latent): wndMgr.SetButtonScale undefined in Reference client")
 
 # ui.py:2647 Button.SetDiffuseColor (app.ENABLE_PREMIUM_PRIVATE_SHOP)
 func SetDiffuseColor(r, g, b, a):
@@ -264,15 +264,15 @@ func AppendTextLine(text, font_size = localeInfo.Get("UI_DEF_FONT"), font_color 
 	textLine.SetText(text)
 	textLine.Show()
 	if not pos_x and not pos_y:
-		textLine.SetPosition(ui._py.div(self.GetWidth(), 2), ui._py.div(self.GetHeight(), 2))
+		textLine.SetPosition(UiUtil.div(self.GetWidth(), 2), UiUtil.div(self.GetHeight(), 2))
 	else:
 		textLine.SetPosition(pos_x, pos_y)
 	textLine.SetVerticalAlignCenter()
-	if (ui._py.eq("center", text_sort)):
+	if (UiUtil.eq("center", text_sort)):
 		textLine.SetHorizontalAlignCenter()
-	elif (ui._py.eq("right", text_sort)):
+	elif (UiUtil.eq("right", text_sort)):
 		textLine.SetHorizontalAlignRight()
-	elif (ui._py.eq("left", text_sort)):
+	elif (UiUtil.eq("left", text_sort)):
 		textLine.SetHorizontalAlignLeft()
 	self.TextChild.append(textLine)
 
@@ -287,12 +287,12 @@ func SetTextAlignLeft(text, x = 27, height = 4):
 	if not self.ButtonText:
 		textLine = ui.TextLine_.new()
 		textLine.SetParent(self)
-		textLine.SetPosition(x, ui._py.div(self.GetHeight(), 2))
+		textLine.SetPosition(x, UiUtil.div(self.GetHeight(), 2))
 		textLine.SetVerticalAlignCenter()
 		textLine.SetHorizontalAlignLeft()
 		textLine.Show()
 		self.ButtonText = textLine
 	self.ButtonText.SetText(text)
-	self.ButtonText.SetPosition(x, ui._py.div(self.GetHeight(), 2))
+	self.ButtonText.SetPosition(x, UiUtil.div(self.GetHeight(), 2))
 	self.ButtonText.SetVerticalAlignCenter()
 	self.ButtonText.SetHorizontalAlignLeft()

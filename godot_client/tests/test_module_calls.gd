@@ -3,15 +3,10 @@ extends SceneTree
 ## names a function that exists, in the port or in the original.
 ## Run: Godot --headless --path godot_client --script res://tests/test_module_calls.gd
 ##
-## Ported `root/*.py` code reaches a module through `PyModules.find` at run time (PORTING.md), so
-## `check_scripts.gd` compiles a call to a function no port has written yet. This test reads
-## every `<module>.<Function>(` call in `ui/` and `engine/` and sorts it:
-## - ported: `modules/<module>.gd` defines `static func <Function>`;
-## - not yet ported: the module's C++ method table has it (`docs/parity/client/modules.md`);
-##   counted and listed, not a failure;
-## - never existed: neither has it. Python raised `AttributeError` there. The call fails this
-##   test unless its file records it with a `Defect (latent)` comment naming `<module>.<Function>`
-##   (PORTING.md), so a misspelt call cannot pass as "not yet ported".
+## Verifies every `<module>.<Function>(` call in `ui/` and `engine/` resolves to a real ported
+## GDScript `static func` (or a recorded latent Defect), and enforces ADR-0011: zero references
+## to `PyModules`, `PyScript`, `PythonScriptLoader`, or `res://ui/pyscript/` anywhere in `ui/`,
+## `engine/`, `modules/`, or `scripts/`.
 
 const SCAN := ["res://ui", "res://engine"]
 
@@ -72,6 +67,19 @@ func _run() -> void:
 			else:
 				_fail("%s:%d calls %s, which neither the port nor the original defines"
 						% [path, call[2], key])
+	# ADR-0011 gate: zero Python runtime/emulation references anywhere in client runtime scripts.
+	var runtime_files: PackedStringArray = []
+	for root_dir in ["res://ui", "res://engine", "res://modules", "res://scripts"]:
+		_collect(root_dir, runtime_files)
+	var banned_re := RegEx.create_from_string("\\b(PyModules|PyScript|PythonScriptLoader)\\b|res://ui/pyscript/|ui\\._py\\b")
+	for path in runtime_files:
+		var text := FileAccess.get_file_as_string(path)
+		var lines := text.split("\n")
+		for i in lines.size():
+			var code := _code_part(lines[i])
+			var m := banned_re.search(code)
+			if m != null:
+				_fail("ADR-0011 violation: %s:%d references '%s'" % [path, i + 1, m.get_string(0)])
 
 	var names := unported.keys()
 	names.sort()
@@ -82,7 +90,6 @@ func _run() -> void:
 			counts["unported"], names.size(), counts["latent"], counts["shadowed"]])
 	print("RESULT: %d failed" % _failed)
 	quit(0 if _failed == 0 else 1)
-
 
 ## The module names: one `modules/<module>.gd` each.
 func _module_names() -> PackedStringArray:

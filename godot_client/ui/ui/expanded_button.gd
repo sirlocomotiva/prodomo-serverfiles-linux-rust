@@ -2,7 +2,7 @@
 # Generated from the frozen source by the `ui` port's translator and reviewed by hand; the
 # conventions are godot_client/PORTING.md's: `__mem_func__(f)` and `proxy(o)` are a Callable and
 # the object itself (a Callable keeps no object alive), `apply(f, a)` is `f.callv(a)`, Python 2's
-# int `/` and `%` are `ui._py.div` / `ui._py.mod`, and `__del__` is NOTIFICATION_PREDELETE.
+# int `/` and `%` are `UiUtil.div` / `UiUtil.mod`, and `__del__` is NOTIFICATION_PREDELETE.
 extends "res://ui/ui/expanded_image_box.gd"
 
 var images
@@ -46,19 +46,19 @@ func LoadImage(imgPath):
 # ui.py:7307 ExpandedButton.SetUpVisual
 func SetUpVisual(filename):
 	self.images["UP"] = filename
-	if (ui._py.eq(self.state, "NORMAL")):
+	if (UiUtil.eq(self.state, "NORMAL")):
 		self.LoadImage(filename)
 
 # ui.py:7312 ExpandedButton.SetOverVisual
 func SetOverVisual(filename):
 	self.images["OVER"] = filename
-	if (ui._py.eq(self.state, "OVER")):
+	if (UiUtil.eq(self.state, "OVER")):
 		self.LoadImage(filename)
 
 # ui.py:7317 ExpandedButton.SetDownVisual
 func SetDownVisual(filename):
 	self.images["DOWN"] = filename
-	if (ui._py.eq(self.state, "DOWN")):
+	if (UiUtil.eq(self.state, "DOWN")):
 		self.LoadImage(filename)
 
 # ui.py:7322 ExpandedButton.GetUpVisualFileName
@@ -97,7 +97,7 @@ func SetText(text, height = 4):
 	if not self.ButtonText:
 		textLine = ui.TextLine_.new()
 		textLine.SetParent(self)
-		textLine.SetPosition(ui._py.div(self.GetWidth(), 2), ui._py.div(self.GetHeight(), 2))
+		textLine.SetPosition(UiUtil.div(self.GetWidth(), 2), UiUtil.div(self.GetHeight(), 2))
 		textLine.SetVerticalAlignCenter()
 		textLine.SetHorizontalAlignCenter()
 		textLine.Show()

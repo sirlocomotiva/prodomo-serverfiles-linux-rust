@@ -392,6 +392,16 @@ func GetHeight(fx: float, fy: float) -> float:
 		return float(_map_outdoor.call("get_height", fx * 0.01, -fy * 0.01)) * 100.0
 	return 0.0
 
+const ATTRIBUTE_BLOCK := 1
+
+
+# MapManager.cpp:259 CMapManager::isAttrOn (delegated through CPythonBackground)
+func isAttrOn(fx: float, fy: float, byAttr: int) -> bool:
+	if _map_outdoor != null and is_instance_valid(_map_outdoor) and _map_outdoor.has_method("get_attr"):
+		var attr: int = int(_map_outdoor.call("get_attr", fx * 0.01, -fy * 0.01))
+		return (attr & byAttr) != 0
+	return false
+
 
 # PythonBackground.cpp:770 CPythonBackground::SetShadowLevel
 func SetShadowLevel(eLevel: int) -> void:

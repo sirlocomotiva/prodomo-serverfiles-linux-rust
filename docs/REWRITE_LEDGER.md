@@ -59173,3 +59173,145 @@ Godot gates on the host (Godot 4.7.2):
 
 Parity: unchanged at 2,332 server rows (1,812 `ported`, 520 `unused`); 609 scenarios. Client
 Parity: 2,436 rows, 365 `ported`, 1,691 `partial`, 3 `unused`, 377 `missing`.
+
+## 751. Pure-GDScript cutover (ADR-0011), G4/G5 UI families, G6 engine audit, `scenes/main.tscn` cutover, live Rust server E2E gate, and macOS `.app` bundle
+
+- **ADR-0011 pure-GDScript cutover (`docs/adr/0011-pure-gdscript-godot-client.md`):**
+  - Added ADR-0011 (amending ADR-0009's runtime `uiscript/*.py` clause) and updated `AGENTS.md` and
+    `godot_client/PORTING.md`.
+  - Converted all 143 valid Reference layouts from `client/root/uiscript/` and
+    `client/locale/common/ui/` to compiled pure-GDScript builders under `godot_client/ui/layouts/`
+    via the kept generator tool `godot_client/tools/convert_uiscripts.py`, registered in
+    `UILayouts` (`godot_client/ui/layouts/ui_layouts.gd`) and loaded by `ui.UILayoutLoader`.
+    Verified bit-exact equivalence across all 286 valid `(file, screen_size)` evaluations and all
+    6 broken-layout refusals in `godot_client/tests/test_ui_layouts.gd` and
+    `test_uiscript_windows.gd`.
+  - Deleted `godot_client/ui/pyscript/` (lexer, parser, evaluator, `PyModules` dynamic reflection)
+    and retired `py.gd`/`_py.gd` in favour of `UiUtil` (`godot_client/ui/ui_util.gd`). Migrated
+    every `godot_client/ui/` script and test suite to call native GDScript `class_name` modules
+    directly (keeping overridable `static var` test seams where intro tests substitute doubles).
+  - Recorded Divergences in `docs/STATUS.md` for pure compiled GDScript (no embedded CPython 2.7
+    runtime) and `VFS` modern converted assets (legacy `.pd2`/`.data` packs are offline converter
+    inputs only).
+- **G4 game screen and G5 UI system families (`godot_client/ui/`):**
+  - Implemented the G4 game screen (`game.gd`, `interfaceModule.gd`, `uiTaskBar`, `uiInventory`,
+    `uiCharacter`, `uiCharacterDetails`, `uiToolTip`, `uiChat`, `uiTarget`, `uiMiniMap`,
+    `uiAffectShower`, `uiGameButton`, `uiPlayerGauge`, `uiMapNameShower`, `uiTip`, `uiWhisper`,
+    `uiSystem`, `uiGameOption`, `uiOption`, `uiRestart`, `uiHelp`, `mouseModule`, `emotion`,
+    `serverCommandParser`, `stringCommander`, `consoleModule`, `debugInfo`, `colorInfo`, `grid`,
+    `shortcuts_helper`, `uiCommon`, `uiUtils`, `utils`) and verified in `test_game_screen.gd`.
+  - Implemented all five G5 UI system families and their offline test suites:
+    - Commerce (`uiShop`, `uiPrivateShop`, `uiPrivateShopBuilder`, `uiPrivateShopSearch`,
+      `uiExchange`, `uiSafebox`, `uiPickMoney`, `uiEquipmentDialog`, `uiCasket`, `uiGift`,
+      `uiCustomInventory`, `uiinventorymenu`): `test_g5_commerce.gd`.
+    - Social (`uiParty`, `uiGuild`, `uiMessenger`, `uiUploadMark`, `uiSelectMusic`, `uiWeb`):
+      `test_g5_social.gd`.
+    - Quests & events (`uiQuest`, `uiMiniGame`, `uiMiniGameFishEvent`, `uiCards`, `uiEvent`,
+      `uieveniment`, `uiDungeonTrack`, `uiBattlePass`, `uiRanking`, `uidragonlairranking`):
+      `test_g5_quests_events.gd`.
+    - Crafting & enhancements (`uiRefine`, `uiRefineElement`, `uiAttachMetin`, `uiDragonSoul`,
+      `dragon_soul_refine_settings`, `uicuberenewal`, `uisash`, `uichangelook`, `uiAura`,
+      `uiAttr67Add`, `uiSwitchbot`, `uisystemgems`): `test_g5_crafting_enhancements.gd`.
+    - Prodomo systems (`uiReward`, `uidailygift`, `uiBiologistRenewal`, `uiShamanSystem`,
+      `uiSpinWheel`, `uiWorldBoss`, `uiPremiumPlayers`, `uiSkillSelectNew`, `uiPointReset`,
+      `uiselectitem`, `uiCandidate`): `test_g5_prodomo_systems.gd`.
+  - Verified 34 unreferenced dead Reference UI files in `client/root/` (`bonus`, `rootlibcythonizer`,
+    `test_affect`, `uiauction`, `uibonus`, `uicube`, `uiex`, `uifont`, `uiitemshop`,
+    `uiselectcredentials`, and their top-level classes; positive control `uiinventory` matched 4
+    importers across `client/root/`, negative control `zzqx_nonexistent` matched 0) and marked
+    them `unused` in `docs/parity/client/ui-modules.md`.
+- **G6 engine audit, `scenes/main.tscn` cutover, and port bugfixes:**
+  - Audited all 50 rows of `docs/parity/client/engine.md` (`test_engine_parity.gd` +
+    `engine_parity_runner.gd`); fixed `TextFileLoader` pre-VFS lookup, `CEffectManager` return
+    handling, `CPythonBackground::isAttrOn`, `CInstanceBase::IsInSafe`/`CheckAdvancing`/
+    `CheckAttacking` (`iStep == 0` guard), `CPythonMiniMap::AddWayPoint` 6-arg signature,
+    `CPythonNetworkStream::ServerCommand` null-`bool` and `SungMaAttr` length guards, and
+    `ScrollBarSpecial.OnScrollMove` callback-arity dispatch.
+  - Port bugfixes during integration (not legacy Defects): restored `m_pyGraphic.PushState()` in
+    `CPythonApplication::RenderGame` so `GameWindow.OnRender`'s `PopState()` stays balanced;
+    converted twelve UI scripts' static `localeInfo`/`uiScriptLocale` initialisers to lazy getters
+    so headless/live boot produces zero pre-VFS errors; swept ~25 raw `bool == int` comparisons in
+    `game_window.gd`, `interface.gd`, and `character_window.gd` to `UiUtil.eq`/truthiness; fixed
+    `NOTIFICATION_PREDELETE` teardown safety in `uiCasket`, `mini_game_dialog`, and `world_boss`.
+  - Cut over `godot_client/scenes/main.tscn` (`scenes/main_app.gd`) to boot `CPythonApplication`,
+    `MainStream`, and `World3D` through the pure-GDScript ported UI, and deleted the 15 replaced
+    hand-built `godot_client/scripts/ui/` windows (`phase_manager`, `login_screen`, `select_screen`,
+    `create_screen`, `loading_screen`, `game_hud`, `inventory_ui`, `character_ui`, `chat_ui`,
+    `minimap_ui`, `quest_dialog_ui`, `target_board_ui`, `affect_shower_ui`, `nameplate_layer`,
+    `prodomo_panels_ui`, `system_menu_ui`, `taskbar_ui`, `metin2_ui_theme`). Legacy `NetClient`,
+    `PlayerState`, and `ProdomoSystems` autoloads remain wired to `World3D/ActorManager` pending
+    full 3D actor-sync cutover in a follow-up section.
+  - Hardened `tools/godot_gates.sh` to fail on any unexpected runtime `SCRIPT ERROR` across every
+    headless suite (allowing only `test_ui_module.gd`'s intentional negative-control compile check).
+- **Live end-to-end Rust server gate and macOS `.app` bundle:**
+  - Added `tools/live_e2e_gate.sh` and `godot_client/tests/test_live_e2e.gd`: creates a scratch
+    PostgreSQL 18 database on `prodomo-pg18`, provisions 3 scratch accounts via `prodomo account`,
+    boots the real Rust `prodomo` binary (`127.0.0.1:31001/31003`), drives `test_net_intro.gd`
+    (PM2V1 + legacy TEA fallback), `test_intro.gd`, and `test_live_e2e.gd` (`scenes/main.tscn`
+    Logo -> Login -> Empire -> Select -> Create -> Loading -> `game.GameWindow` with live chat
+    round-trip and `I`/`C` HUD toggles), and tears down with `left_scratch_dbs=0`.
+  - Rebuilt universal (`arm64`+`x86_64`) `libmetin2_native.macos.dylib`, exported, ad-hoc
+    codesigned, and verified (`codesign --verify --deep --strict`) the macOS `.app` bundle into
+    `.tmp/bundle/Metin2 Prodomo 5.3.app` via `godot_client/build_macos_app.sh`, then deleted
+    `.tmp/bundle`.
+- **Client Parity closure of all `missing` rows (`377 -> 0`):**
+  - Every row across all 6 Client Parity tables is now `ported`, `partial`, or `unused` (0 `missing`).
+  - Only rows directly exercised and asserted in their named headless Godot scenario are `ported`;
+    offline-tested or unasserted rows stay `partial` pending dedicated live play-through assertions:
+    - `engine.md` (50): 7 `ported` (`engine.base.crypto`, `engine.pack.read`, `engine.lib.input`,
+      `engine.lib.net`, `engine.connect`, `engine.app`, `engine.python_runtime`), 41 `partial`,
+      2 `unused` (`engine.platform`, `engine.pack.hybrid_crypt`), 0 `missing`.
+    - `modules.md` (1,496): 266 `ported`, 1,230 `partial`, 0 `unused`, 0 `missing`.
+    - `net-recv.md` (168): 22 `ported` (13 from `test_net_intro.gd` + 9 directly asserted live in
+      `test_live_e2e.gd::_drive_live_session`), 146 `partial`, 0 `unused`, 0 `missing`.
+    - `net-send.md` (147): 10 `ported` (7 from `test_net_intro.gd` + 3 directly asserted live in
+      `test_live_e2e.gd::_drive_live_session`), 137 `partial`, 0 `unused`, 0 `missing`.
+    - `ui-modules.md` (429): 83 `ported`, 312 `partial`, 34 `unused`, 0 `missing`.
+    - `uiscript.md` (146): 143 `ported`, 0 `partial`, 3 `unused`, 0 `missing`.
+
+Gate receipts:
+
+Host Godot gates (`tools/godot_gates.sh`, Godot 4.7.2.stable.official.ed1daf0bf):
+
+- `godot-import`: rc=0;
+- `godot-scripts`: rc=0 (7s), 755 checked, 0 broken;
+- 28 suites (`chat_quest_event_modules`, `chr_chrmgr`, `commerce_social_systems_modules`,
+  `core_modules_parity`, `engine_parity`, `g5_commerce`, `g5_crafting_enhancements`,
+  `g5_prodomo_systems`, `g5_quests_events`, `g5_social`, `game_screen`, `grp_graphics`, `intro`,
+  `live_e2e`, `module_calls`, `module_constants`, `net_game`, `net_intro`, `net_phases_parity`,
+  `player_item_skill`, `pm2v1_vectors`, `prototype_boot`, `slot_window`, `ui_layouts`,
+  `ui_module`, `uiscript_windows`, `window_system`, `world_modules`): rc=0, `RESULT: 0 failed`
+  each, 0 unexpected `SCRIPT ERROR`;
+- `godot-metin2_port`: rc=0 (8s), `RESULT: 59 PASSED, 0 FAILED`;
+- `godot-module_calls`: 604 files, 3,631 ported, 0 not yet ported (0 functions), 2 latent
+  defects, 31 through a local of a module's name;
+- `godot-left`: 0.
+
+Host Live E2E gate (`tools/live_e2e_gate.sh`, real Rust `prodomo` + `prodomo-pg18` + Godot 4.7.2):
+
+- `live-net_intro`: rc=0 (34s), `script_errors=0`, `RESULT: 0 failed`;
+- `live-intro`: rc=0 (27s), `script_errors=0`, `RESULT: 0 failed`;
+- `live-e2e_full`: rc=0 (20s), `script_errors=0`, `RESULT: 0 failed`;
+- `left_scratch_dbs=0`, `failed=0`.
+
+Rust gates (`tools/gates.sh` inside `rust:1.100.0-bookworm`, `cargo 1.100.0` / `rustc 1.100.0`):
+
+- First-run failures (recorded per `AGENTS.md`): `test-nodb` failed 6 tests
+  (`client_inventory_rows_keep_the_rules` due to a shifted 5-vs-6 column write in
+  `docs/parity/client/engine.md`, and 5 `serve_*` tests in `crates/prodomo/tests/process.rs` with
+  `ENOENT` because `prodomo-target` was initially mounted at `/target` instead of `/src/target`,
+  which also caused 622 `test-db` binary-spawning failures and 11 temp files left).
+- Final run after fixing `engine.md` and mounting `prodomo-target` at `/src/target`:
+  - `fmt`: rc=0 (3s);
+  - `build`: rc=0 (0s);
+  - `clippy`: rc=0 (0s);
+  - `test-nodb` (without `DATABASE_URL`): rc=0 (56s), `passed=5815 failed=0 ignored=0 targets=46`;
+  - `test-db` (with `DATABASE_URL=postgres://prodomo:prodomo-test@prodomo-pg18:5432/prodomo`):
+    rc=0 (720s), `passed=5815 failed=0 ignored=0 targets=46`;
+  - `doctest`: rc=0 (2s);
+  - `doc`: rc=0 (1s);
+  - `temp-files: 0`, `servers: 0`, `cores: 0`, `allows: 132`, `scratch-dbs: 0` (checked on host via
+    `podman exec prodomo-pg18 psql`), `result: ok`.
+
+Parity: unchanged at 2,332 server rows (1,812 `ported`, 520 `unused`); 609 scenarios. Client
+Parity: 2,436 rows, 531 `ported`, 1,866 `partial`, 39 `unused`, 0 `missing`.
