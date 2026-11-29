@@ -13,11 +13,12 @@ Last reviewed: 2026-11-15, the direction review (ledger 679); numbers updated at
 Steps 1 to 4 are done (Packages A–D complete). Step 5 (Package E: the owner's play test with the
 Reference client) is ready to begin (`docs/PLAYTEST.md`).
 
-| measure | value at ledger 747 |
+| measure | value at ledger 749 |
 |---|---|
 | Parity inventory | 2,332 rows: 1,812 `ported`, 0 `partial`, 520 `unused`, 0 `missing`; **Package B complete — all 12 inventory files closed** |
 | Scenarios | 609 tests in `crates/prodomo/tests/parity.rs`, each against the real binary and a scratch store |
-| Tests | 5,814 pass in 46 targets; the scenarios run only with `DATABASE_URL` (ledger 747 has the receipt) |
+| Tests | 5,815 pass in 46 targets; the scenarios run only with `DATABASE_URL` (ledger 749 has the receipt) |
+| Client Parity | 2,436 rows: 363 `ported`, 359 `partial`, 3 `unused`, 1,711 `missing`; 15 Godot test scripts (`godot_client/tests/`) |
 | Client records | client to game: 91 of 92 registered headers; game to client: 126 of 134 (`crates/protocol/src/*_inventory.rs`) |
 | Store | PostgreSQL 18, 48 migrations |
 | Size | about 483,000 lines of Rust, tests included |
@@ -239,10 +240,21 @@ plays through the client, against the real `prodomo` binary where it needs one.
 2. **G2. The window system.** `wndMgr`, `grp`, `grpText`, `grpImage`, `.sub` sprites, the
    original fonts, `ui.py` as `ui.gd`, and the `uiscript` loader. *Exit:* every `uiscript` file
    loads and its rectangles match; the login window renders from `loginwindow.py`.
+   *Done at ledger 748*: 143 of 146 layouts load through `ui.PythonScriptLoader` and match
+   5,560 element rectangles (the other three are dead files, `unused`); the login window draws
+   from `loginwindow.py`. `test_module_calls.gd` proves every module call a ported file makes
+   resolves, or is a recorded latent Defect.
 3. **G3. Network and the intro.** The `PythonNetworkStream` phases, ported by function, and
    `intrologin`, `introempire`, `introselect`, `introcreate`, `introloading`. Wire codecs are
    checked against golden vectors exported from `crates/protocol`. *Exit:* log in, create,
    select and enter the game through ported windows only.
+   *In progress at ledger 749*: the network core (`CNetworkStream`, `CAccountConnector`, the
+   handshake, login, select and loading phases of `CPythonNetworkStream`, and `net`) checks 239
+   records against `crates/protocol`'s golden vectors (`test_net_intro.gd`); the logo, login,
+   empire, select, create and loading windows run on it (`test_intro.gd`), offline by clicks and
+   keys, and once live against the Rust server from the login to the game phase. Left: the game
+   phase's records (consumed by size today), the 3D calls the select and create windows make
+   (`chr`, `background`, the camera; G6), and the live run as a gate.
 4. **G4. The game screen.** `game.py`, `interfacemodule.py`, the taskbar, inventory (multi-cell
    items, drag, item on item), equipment, character and skills, tooltip, chat, target, minimap,
    quick slots, affects; combat input as `player`/`chr` port it (`FUNC_COMBO`, attack on hit).
@@ -415,6 +427,11 @@ owner should know about (178.5):
 | The GM host check and its `gmhost`, `mContactIP`, and `mServerIP` columns are not ported. | Used only when `gm_host_check` is set (`G/gm.cpp:62-105`, `G/config.cpp:45` and `:1212`); none of the owner's `CONFIG` files sets it. |
 | An unknown or malformed client frame closes the descriptor. | Logged and consumed, or ignored (ledger 160.5). |
 | The Godot client frames its records with PM2V1 (X25519 + ChaCha20-Poly1305) by default; the Rewrite accepts PM2V1 and legacy TEA on the same ports (ADR-0010). The server side landed at ledger 747 on `x25519-dalek` and `chacha20poly1305` (scenario `a_pm2v1_hello_upgrades_the_descriptor_or_closes_it`). | Legacy TEA only; byte 251 (`HEADER_CG_KEY_AGREEMENT`) is dead because `_IMPROVED_PACKET_ENCRYPTION_` is never defined. |
+| The Godot client draws text with FreeType at GDI's cell metrics: Tahoma `lfHeight` 12 is ppem 10, ascent 10, descent 2, advances from the font's `hdmx` table, bi-level as its `gasp` table asks (ledger 748). Italic is a skew. | GDI rasterises each glyph into the font texture (`EterLib/GrpFontTexture.cpp`). |
+| A new item's slot flashes gray `0x808080` in the Godot client (ledger 748). | Purple `0x800080`, a copy slip in `CSlotWindow::GetNewSlotColor`. |
+| The Godot client approximates the `SCREEN` and `COLOR_DODGE` blends and does not apply `SetGamma`, the blend operation, the cull mode or a depth clear to the UI (ledger 748). | Direct3D 8 render states (`EterLib/StateManager.cpp`). |
+| The Godot client keeps `constInfo.set_reg`/`get_reg` in `user://registry.cfg` (ledger 748). | The Windows registry key `HKCU\SOFTWARE\XERTH`. |
+| The Godot client keeps the saved accounts in `user://registry.cfg`, the login only; a saved account fills the login and the player types the password (ledger 749). | `HKCU\SOFTWARE\ProdomoV5` holds the login and the plain-text password, and a saved account logs in at once. |
 | A store or hashing error during auth closes the connection (ledger 184). | The query failure is logged and the client waits with no answer. |
 | An auth login key is drawn only once the login succeeds, and the panama and hybrid-crypt records are not sent (ledger 184). | The key is drawn before the query (`G/input_auth.cpp:113`); `SendPanamaList` and the crypt keys follow the success, from data absent from `legacy/`. |
 | An `index` line in the map folder with a map index but no name stops the server at start-up (ledger 185). | `sscanf` leaves the name buffer as it was: the previous line's name, or uninitialised bytes on the first line (`G/sectree_manager.cpp:691-775`). |
@@ -1170,6 +1187,82 @@ owner should know about (178.5):
 - Giving a revive herb (`ITEM_REVIVE_HORSE_*`) to a live horse or another player's horse consumes the item without reviving (`G/char_item.cpp:9483-9499`). The Rewrite checks that the target is the giver's own dead horse and refuses with `[LS;452]` without spending otherwise (ledger 740).
 - `guild_war_bet.lua:39` passes one concatenated string to `string.format` for three verbs (`%s`, `%s`, `%d`), raising a Lua error on every bet. Fixed under ADR-0004 to pass `(name1, name2, g[s][4])` (ledger 740).
 - B5. `CalcAttackRating` reads `pkAttacker->GetLevel()` for `victim_lv` (`G/battle.cpp:282`), skewing evasion whenever attacker and victim levels differ. The Rewrite reads the victim's own level (`AttackRatingInput::victim_level`, ledger 740).
+
+
+### The Reference client (Package G)
+
+Each is fixed in the Godot client's port and commented at the fix (ADR-0008, ADR-0009); the
+ledger section that ported it holds the test.
+
+- **Layout evaluation (ledger 748):** `localeinfo.py` `LoadLocaleFile` cuts every line with
+  `line[:-1]`, so the last line of a file with no final newline loses its last character. The
+  port strips only the newline.
+- **Window system (ledger 748):**
+  - `CBar3D` has no `OnIsType`, so `wndMgr.SetColor` never applies its three colours.
+  - `CButton::SetDisableVisual` tests `m_downVisual`.
+  - `CDragButton::OnMouseOverOut` calls `CButton::OnMouseOverIn`.
+  - The button `Set*Visual` and `Get*VisualFileName`, `CAniImageBox::AppendImage` and
+    `CExpandedImageBox::SetRenderingMode` dereference a null resource.
+  - `CWindowManager` leaves members uninitialised; registering on an unknown layer
+    dereferences null; `wndMgr` casts a handle unchecked to the class a function expects.
+  - `wndMgr.GetFlag` spells "moveable", so `RemoveFlag("movable")` is refused.
+- **Slot windows (ledger 748):**
+  - `UnlockSlot` and `SetUseSlot` toggle the bit, so a second unlock locks the slot again.
+  - `SetSlotCountNew` with an unknown grade writes an uninitialised buffer.
+  - `GetNewSlotColor` copies purple `0x800080` where gray `0x808080` is meant.
+  - An always-shown cover button is drawn without a null check.
+  - `ClearAllSlot` on a grid leaves the grid pointing at deleted slots.
+  - The drop area's bottom edge uses the item's width for its height.
+  - The fish-event cell erase steps past the end of its list; `CGrid::Get` writes past the
+    heap block for a cell outside the grid.
+- **Graphics and text (ledger 748):**
+  - `CGraphicText::OnLoad` copies the face name with `strncpy` and never terminates it.
+  - `CGraphicTextInstance` compares line-cut byte positions with drawn-character indices; its
+    outline pass ignores line cuts and the line height; it joins its quads into one strip;
+    `m_dwTextColor` starts uninitialised.
+  - `grpImage.Generate`, `GenerateExpanded` and `SetFileName` call `IsType` on a null resource;
+    `CGraphicSubImage::SetImageFileName` dereferences null;
+    `CGraphicExpandedImageInstance::OnIsType` recurses forever.
+  - The text bar's colour-tag pattern is greedy and eats the word after the tag.
+  - `grp.GetCursorPosition3d` returns uninitialised floats on a miss.
+  - `grpText.GetSplitingTextLine` and `GetSplitingTextLineCount` assume a two-byte code page,
+    so in code page 1250 they swallow the character after every accented letter.
+- **`ui.py` and `constinfo.py` (ledger 748):**
+  - `MultiTextLine.__del__` and `EmptyCandidateWindow.__del__` call `Window.__init__` on the
+    dying object, registering a window that is never destroyed.
+  - `if localeInfo.IsCIBN10:` tests the function object, so it is always true.
+  - `app.WJ_MULTI_TEXTLINE` and `app.__COOL_REFRESH_EDITLINE__` are never defined, so their
+    branches raise; the port takes the else branch.
+  - Overrides whose signatures differ from their parent's raise `TypeError` when called as the
+    parent is (`ImageBoxF` and `ImageBoxShop.SAFE_SetStringEvent`, `DynamicGauge.MakeGauge`).
+  - `GameType.cpp` `ReloadDefaultFonts` uses a missing font without a check;
+    `LocaleService_LoadConfig` copies `sscanf` outputs that a non-matching line leaves
+    uninitialised.
+  - Latent, kept as they fail (each call site says `Defect (latent)`, and
+    `godot_client/tests/test_module_calls.gd` counts them): 18 `wndMgr` functions `ui.py` calls
+    that the C++ never defines, `SetFormToolTipText`, and `ListBoxExNew`'s unset `selItem`.
+- **Network (ledger 749):**
+  - The client key comes from `random()` (`__BuildClientKey`, the Myevan key).
+  - `__RecvPlayerDestroySuccessPacket` takes the slot unchecked.
+  - `net.SendCreateCharacterPacket` and `SendDestroyCharacterPacket` test `index < 0 &&
+    index > 3`, which is never true.
+  - `GetAccountCharacterSlotDataz` shifts the stored address in place each time it is read.
+  - `RecvEntity` underflows its unsigned remainder and loops.
+  - The HybridCrypt key and SDB records pass the wire's stream length to the decoder, past
+    the buffer they allocated.
+  - A TEA tail can overflow the receive buffer.
+- **The intro windows (ledger 749):**
+  - The saved-account buttons stored the password beside the login as plain text in the
+    registry (`intrologin.py:432`) and logged in with it on load. The port saves the login only;
+    a load fills it and puts the keys in the empty password field (a Divergence below).
+  - `networkmodule.py` `PopupDialog.Close` calls its close event whatever it is: the login
+    window passes `None` and `loginFailureFuncDict` passes strings, so the handshake popup and
+    a wrong password raised. Only a callable is called.
+  - `introselect.py` uses `dbg` without importing it, so its trace raised; the trace is written.
+  - `LoginWindow.Close` passes `self` to `Initialize`, which takes no argument.
+  - Latent, kept as they fail: `app.SetLang` and `app.SetCP` are not in the C++ method table,
+    so choosing a language in `LangDropDown` raises; `LoginWindow` has no `NotifyChannelState`,
+    so the server state checker's answers are dropped.
 
 
 ## Environment

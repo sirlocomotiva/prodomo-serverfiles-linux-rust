@@ -105,6 +105,8 @@ pub mod gc_whisper;
 pub mod gc_world_boss;
 pub mod item_pos;
 pub mod modern_aead;
+#[cfg(test)]
+mod net_records_golden;
 pub mod simple_player;
 pub mod tea;
 /// Compatibility module name for the legacy client-to-game wire codec.

@@ -58964,3 +58964,137 @@ Godot gates on the host (Godot 4.7.2):
 
 Parity: unchanged at 2,332 server rows (1,812 `ported`, 520 `unused`); 609 scenarios. Client
 Parity: 2,436 rows, all `missing`. New ADRs: 0009 and 0010; ADR-0001 amended.
+
+## 748. G2: the window system (ADR-0009)
+
+The second step of **Package G**. The Reference client's window system is ported layer by
+layer under the original names (`godot_client/PORTING.md`), and the original `uiscript`
+layouts are read at run time, not ported by hand.
+
+- **Engine (`godot_client/engine/`):**
+  - `eterbase/`: `CTimer` and the `ELTimer_*` functions (`Timer.cpp`), and `CGrid`.
+  - `eterlib/`: the graphic resources and instances (`CGraphicImage`, `CGraphicSubImage`,
+    `CGraphicImageInstance`, the expanded image, `CGraphicText` on the original fonts,
+    `CGraphicTextInstance`, the mark and colour tags) and `CResourceManager` over the VFS.
+  - `eterpythonlib/`: `CWindow` and every window class (`CBox`, `CBar`, `CBar3D`, `CLine`,
+    `CTextLine`, `CImageBox`, `CExpandedImageBox`, `CAniImageBox`, `CButton`, `CRadioButton`,
+    `CToggleButton`, `CDragButton`, `CNumberLine`, `CEditLine`, `CMarkBox`, `CSlotWindow`,
+    `CGridSlotWindow`, ...), `CWindowManager` with its layers, capture, focus and drag, and
+    `CPythonGraphic`. `UICanvas` draws the layers in the original order and feeds it mouse and
+    keys.
+  - `userinterface/`: `LocaleService`, `GameType` (`ReloadDefaultFonts`) and
+    `CPythonPrivateShop`'s deco functions.
+- **Modules (`godot_client/modules/`):** `wndMgr`, `grp`, `grpImage`, `grpText`, `ime`, `dbg`,
+  `snd`, `app` (the locale getters, `SetDefaultFontName`, `Abort`) and `privateShop`, on the
+  generated constants of every module.
+- **`ui.py` (`godot_client/ui/ui.gd`):** all 77 live classes, one file each under `ui/ui/`, with
+  `PythonScriptLoader`. A layout is evaluated by `ui/pyscript/` (`PyScript.execute`), which
+  runs the original file's Python subset and refuses, with file and line, what it cannot
+  evaluate. `constInfo.gd`, `localeInfo.gd` and `uiScriptLocale.gd` read the locale files.
+- **Conventions added to `PORTING.md`:** a class whose name is a Godot class takes a trailing
+  underscore (`ui.Button_`); a ported file reaches a module through `PyModules.find`, so a
+  function no port has written fails at run time as Python would; mixed-type `==` goes through
+  `ui._py.eq`; a call to a function the C++ never had is kept with a `Defect (latent)` comment.
+- **Tests:**
+  - `test_window_system.gd`, `test_slot_window.gd`, `test_grp_graphics.gd` (its pixel part in
+    a windowed child), `test_ui_module.gd`, `test_uiscript_eval.gd`, `test_module_constants.gd`.
+  - `test_uiscript_windows.gd` is the exit test: 146 files, 292 loads, 286 loaded and 6 refused
+    as CPython refuses them (the dead files), 5,560 element rectangles equal to the values the
+    layout's dict gives, 0 mismatches; 438 positions the dict does not determine
+    (`all_align`) are not compared. The login window draws from `loginwindow.py`, and a hidden
+    window draws nothing (the control).
+  - `test_module_calls.gd` answers the risk of run-time lookup: every `<module>.<Function>(`
+    call in `ui/` and `engine/` is ported, in the C++ method table (counted as not yet ported),
+    or a recorded latent Defect; anything else fails. Its controls check the table and the call
+    reader.
+  - `tools/godot_gates.sh` runs every `tests/test_*.gd` as `godot-<name>` (not
+    `test_live_rust_server`), prints the first failures, and reports the module-call counts.
+- **Client Parity:** `uiscript.md` 143 rows `ported` (`test_uiscript_windows.gd::_test_layouts`)
+  and 3 `unused`, each dead in the original: `acce_absorbwindow` and `acce_combinewindow` name
+  `uiScriptLocale` entries that do not exist, and `locale/common/ui/inventorywindow.py` does not
+  parse (`ENABLE_EXTEND_INVEN_SYSTEM` loads `inventorywindowex.py` instead).
+- **Defects** found and fixed in the port are listed in `docs/STATUS.md` ("The Reference
+  client"); the Divergences are the FreeType glyphs at GDI metrics, the new-slot colour, the
+  approximated blends and the render states not applied, and `user://registry.cfg`.
+- **Server scenario:** `a_premium_kill_pays_half_again_the_monsters_exp` failed once in the
+  full database run with 3,601 seconds left, against a bound of 3,500 to 3,600. Its write,
+  `EXTRACT(EPOCH FROM NOW())::bigint + 3600`, rounds a fraction past one half up. It and
+  `a_fish_mind_pill_lands_its_affect_and_spends_one` now floor the epoch; the bound is legacy's
+  and stays.
+
+## 749. G3: the network core and the intro windows (ADR-0009)
+
+- **Network (`godot_client/engine/userinterface/`):** `CNetworkStream` (the buffers, the TEA
+  boundaries and PM2V1 under them), `CAccountConnector`, and `CPythonNetworkStream`'s
+  handshake, login, select and loading phases, ported by function with the original header
+  table (`packet.gd`). `modules/net.gd` exports them under the Python names.
+  - `crates/protocol/src/net_records_golden.rs` (a test) writes the golden bytes of every
+    record those phases send or read to `godot_client/tests/golden/net_records.json`
+    (`PRODOMO_BLESS_NET_RECORDS=1` rewrites it); it fails when the file and the codecs differ.
+    `test_net_intro.gd` decodes and encodes each one: 239 checks.
+  - `TPacketGCTime` was first sized 9 from MSVC's 64-bit `time_t`. The Reference client defines
+    `_USE_32BIT_TIME_T` (`UserInterface/StdAfx.h:13`), so it is 5 on both sides
+    (`docs/PROTOCOL_NOTES.md`).
+  - The game phase's records are consumed by their sizes, and the calls into modules not
+    ported yet are logged (`s_kMissingCalls`); G4 ports them.
+- **Intro windows (`godot_client/ui/`):** `networkModule` (`MainStream`, `PopupDialog`,
+  `DebugWindow`), `introLogo`, `introLogin` (`LoginWindow`, `LangDropDown`), `introEmpire`,
+  `introSelect`, `introCreate` (the live second `CreateCharacter` only), `introLoading`
+  (`LoadingWindow`, `WarpLoadingAnimation`), `uiPhaseCurtain`, `uiCommon`'s input dialogs, and
+  `musicInfo`, `serverInfo`, `exception` and `playerSettingModule`. Modules gain what they call
+  (`app`, `snd`, `systemSetting`, `ServerStateChecker`, `chr`'s instance functions). The logo
+  window's videos never run in the Reference client (`app.OnLogoUpdate` is always 0), so the
+  boot passes through it to the login.
+- **Tests:**
+  - `test_intro.gd` (body in `intro_flow.gd`, loaded after the autoloads): 57 checks, offline,
+    by mouse clicks through `CWindowManager` and keys through `UICanvas`. It goes from the logo
+    to the login, the empire, the select, the create, the loading and the game phase, and
+    checks each `net.Send*` call and its values. Negative controls: an empty ID, an empty
+    password and an empty name each pop the locale's message and send nothing.
+  - Its live part runs when `PRODOMO_INTRO_*` name a server. It passed once against the Rust
+    server in Podman, through PM2V1, from the login to the game phase; it is not a gate yet.
+  - Still standing in for the engine: `app.SetCamera`, `chr.Update`/`Render`, `background.*`,
+    `loading.RegisterSkill`, `player.SetSkill` and the rest of the 25 functions
+    `test_module_calls.gd` lists as not yet ported.
+- **Defects** (`docs/STATUS.md`):
+  - The saved-account buttons stored the password as plain text and logged in with it. The
+    port saves the login only (a Divergence); `test_intro.gd` checks that the file holds no
+    password and puts the player's own saved accounts back.
+  - `PopupDialog.Close` called a `None` or string close event; `introselect.py` used `dbg`
+    unimported. `app.SetLang` and `app.SetCP` are latent.
+- **`wndMgr`:** `Unlock`, `IsIn` and `ShowCursor` take the extra argument `ui.py` passes and
+  the C++ never reads (`PythonWindowManagerModule.cpp:471, 693, 2044`).
+- **Client Parity:** 363 `ported`, 359 `partial`, 3 `unused`, 1,711 `missing` of 2,436
+  (`modules.md` 157 `ported`, `net-recv.md` 13, `net-send.md` 7, `ui-modules.md` 43,
+  `uiscript.md` 143). A row is `partial` where the port defines it and no test reaches it.
+
+Gates for 748 and 749 (2026-11-29), `tools/gates.sh` in `rust:1.100.0-bookworm` (Podman on
+macOS) with `DATABASE_URL=postgres://prodomo:...@prodomo-pg18:5432/prodomo`, cargo 1.100.0 and
+rustc 1.100.0. All of the following were clean or zero:
+
+- fmt, build and Clippy;
+- without `DATABASE_URL`: 5,815 passed, 0 failed in 46 targets (the new test is
+  `net_records_golden`);
+- with `DATABASE_URL`: 5,815 passed, 0 failed in 46 targets (710 s);
+- doc-tests and `cargo doc`;
+- `temp-files` 0, `servers` 0, `cores` 0;
+- `scratch-dbs` 0, checked by hand with `psql` on `prodomo-pg18`;
+- `allows` 132.
+
+On the first run, 1 test failed with `DATABASE_URL`, none without:
+`a_premium_kill_pays_half_again_the_monsters_exp`, read and fixed as 748 says. The premium and
+fish-mind scenarios then passed alone, and the run above passed whole.
+
+Godot gates on the host (Godot 4.7.2):
+
+- `godot-scripts` 322 checked, 0 broken;
+- `godot-grp_graphics`, `godot-intro`, `godot-module_calls`, `godot-module_constants`,
+  `godot-net_intro`, `godot-pm2v1_vectors`, `godot-slot_window`, `godot-ui_module`,
+  `godot-uiscript_eval`, `godot-uiscript_windows`, `godot-window_system`: 0 failed each;
+- `godot-metin2_port` 59 passed, 0 failed;
+- `godot-module_calls`: 171 files, 679 calls ported, 39 not yet ported (25 functions), 23
+  latent Defects, 19 through a local of a module's name;
+- `godot-left` 0.
+
+Parity: unchanged at 2,332 server rows (1,812 `ported`, 520 `unused`); 609 scenarios. Client
+Parity: 2,436 rows, 363 `ported`, 359 `partial`, 3 `unused`, 1,711 `missing`.

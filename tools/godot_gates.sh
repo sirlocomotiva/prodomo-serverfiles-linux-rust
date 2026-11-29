@@ -8,10 +8,10 @@
 # gates are reported as not run, as the database tests are without DATABASE_URL.
 #
 # - godot-scripts: every project script compiles (`tests/check_scripts.gd`).
-# - godot-pm2v1: `tests/test_pm2v1_vectors.gd`, the PM2V1 golden bytes the server also pins;
-#   it needs the native library built in `godot_client/bin`.
-# - godot-port: `tests/test_metin2_port.gd`, which needs the converted assets
-#   (`godot_client/convert_assets.sh`); without them it is reported as not run.
+# - godot-<name>: each `tests/test_<name>.gd`. pm2v1_vectors pins the PM2V1 golden bytes the
+#   server also pins and needs the native library built in `godot_client/bin`; the others read
+#   the converted assets (`godot_client/convert_assets.sh`) and are reported as not run without
+#   them. module_calls proves every call a ported file makes to a module resolves.
 # - godot-left: the runs left no file in `godot_client/` that Git would see.
 #
 # Each run is stopped after GODOT_GATE_SECS seconds (default 900): a script error can leave
@@ -66,27 +66,46 @@ run() {
     fi
 }
 
+# A script run resolves a `class_name` only from the class cache that an import pass writes;
+# without it, every file that names a class added since the last editor run fails to parse.
+perl -e 'alarm shift; exec @ARGV or die "exec: $!"' "$limit" \
+    "$godot" --headless --path "$project" --import > "$out/godot-import.log" 2>&1
+say "godot-import: rc=$?"
+
 run godot-scripts res://tests/check_scripts.gd
 say "godot-scripts: $(command grep -a '^scripts:' "$out/godot-scripts.log" || echo 'no count')"
 command grep -a '^BROKEN ' "$out/godot-scripts.log" | while read -r _ path; do
     say "godot-scripts: BROKEN $path"
 done
 
-if [ -d "$project/bin" ]; then
-    run godot-pm2v1 res://tests/test_pm2v1_vectors.gd
-    say "godot-pm2v1: $(command grep -a '^RESULT:' "$out/godot-pm2v1.log" || echo 'no result')"
-else
-    say "godot-pm2v1: not run (the native library is not built in godot_client/bin)"
-fi
-
-if [ -d "$project/assets" ]; then
-    run godot-port res://tests/test_metin2_port.gd
-    say "godot-port: $(command grep -a 'RESULT:' "$out/godot-port.log" | tail -n 1 | sed 's/^ *//')"
-    command grep -a '\[FAIL\]' "$out/godot-port.log" | sed 's/^ *//' | while read -r line; do
-        say "godot-port: $line"
+# Every `tests/test_*.gd` runs as `godot-<name>`. test_pm2v1_vectors needs the native library;
+# the others read the converted assets. test_live_rust_server sends hand-built records to a server
+# on fixed ports; it is not a gate (ADR-0009: a row is proven by playing through the client).
+# test_net_intro runs its live part only when PRODOMO_NET_INTRO_* name a server.
+for path in "$project"/tests/test_*.gd; do
+    base=$(basename "$path" .gd)
+    name=godot-${base#test_}
+    case $base in
+        test_live_rust_server) continue ;;
+        test_pm2v1_vectors)
+            if [ ! -d "$project/bin" ]; then
+                say "$name: not run (the native library is not built in godot_client/bin)"
+                continue
+            fi ;;
+        *)
+            if [ ! -d "$project/assets" ]; then
+                say "$name: not run (no converted assets in godot_client/assets)"
+                continue
+            fi ;;
+    esac
+    run "$name" "res://tests/$base.gd"
+    say "$name: $(command grep -a 'RESULT:' "$out/$name.log" | tail -n 1 | sed 's/^ *//')"
+    command grep -a '\[FAIL\]\|^FAIL' "$out/$name.log" | sed 's/^ *//' | head -n 20 | while read -r line; do
+        say "$name: $line"
     done
-else
-    say "godot-port: not run (no converted assets in godot_client/assets)"
+done
+if [ -f "$out/godot-module_calls.log" ]; then
+    say "godot-module_calls: $(command grep -a '^module calls:' "$out/godot-module_calls.log")"
 fi
 
 after=$(untracked)

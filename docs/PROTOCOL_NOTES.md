@@ -392,6 +392,14 @@ sentinels such as `CG_REFINE_ELEMENT_CLOSE = 255`, and range checks are not fram
   button count, so every value must survive the codec.
 ## Game-to-client login-flow records
 
+- *(Ledger 749.)* The Reference client's `time_t` is 4 bytes, as the server's is:
+  `client/source/UserInterface/StdAfx.h:13` defines `_USE_32BIT_TIME_T` for MSVC 2005 and later,
+  and every network file includes that header first. So its `TPacketGCTime` is 5 bytes, as
+  `input_login.cpp:686` sends it. The Godot client's first port of the header table read MSVC's
+  default 64-bit `time_t` and sized the record 9, which would have taken four bytes of the next
+  record; `time_t` fields elsewhere in `Packet.h` (`Packet.h:2148`, `:3498`, `:3520`, `:3534`) are 4
+  bytes too. The client's `TPacketGCMainCharacter` (header 15, `Packet.h:1429-1437`) is 45 bytes;
+  the server never sends that form.
 - The outbound `GcTimeSync` acknowledgement is exactly `[0xfc]` and carries no timestamp or payload. It is separate from the 13-byte inbound `CG_TIME_SYNC` handshake record, the 5-byte header-106 `GC_TIME` record, the one-byte heartbeat ping, retry state, client phase dispatch, TEA, and sockets. The `protocol::gc` codec is transport-free.
 - The outbound `GcAuthSuccess` record is exactly `[0x96][login_key:u32 little-endian][result:u8]`, with no padding or length field. Both fields remain opaque; `result` is not restricted to zero or one. It is separate from `GC_LOGIN_SUCCESS`, `GC_LOGIN_FAILURE`, and `GC_LOGIN_KEY`. The codec does not validate authentication, install keys, encrypt or decrypt, frame a stream, reconnect, or mutate session state.
 - The `GcLoginKey` record is exactly `[0x76][login_key:u32 little-endian]`, with no padding or length field. The key is opaque; zero and high-bit values are valid wire values. The checked-in server has no active send or receive path for header 118, while the client registers and receives this fixed record. The codec does not generate, validate, or install keys, add transport framing or TEA, or mutate session state.

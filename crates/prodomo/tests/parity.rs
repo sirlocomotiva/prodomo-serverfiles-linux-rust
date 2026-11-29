@@ -2605,6 +2605,8 @@ fn read_login_event(keyed: &mut Keyed) {
 /// loop's add packets (`SEventLetters`, `G/input_login.cpp:731-742`) ride between the
 /// board's line and the rank lines, in index order. Each add names its kind on
 /// `POINT_NONE` with the seconds left, which the hour-out write bounds loosely.
+/// The write floors the epoch: `::bigint` rounds a fraction past one half up, which put the
+/// expiry 3,601 seconds out (ledger 748).
 fn read_login_event_with_premiums(keyed: &mut Keyed, kinds: &[u32]) {
     read_dungeon_cooldown(keyed, b"dungeon_info_cooldown 1 -");
     for kind in kinds {
@@ -68333,8 +68335,8 @@ fn a_premium_cast_sees_the_biting_fish_before_the_take() {
     let server = fishing_stage(&database, Some(10), 10);
     sql(
         &database,
-        "UPDATE account SET fish_mind_expire = EXTRACT(EPOCH FROM NOW())::bigint + 3600 WHERE \
-         login = 'alice'",
+        "UPDATE account SET fish_mind_expire = floor(EXTRACT(EPOCH FROM NOW()))::bigint \
+         + 3600 WHERE login = 'alice'",
     );
     let (mut alice, _alpha, entered) = enter_equipped_world_premium(&server, b"alice", 2);
     let vid = u32::from_le_bytes(entered.add[1..5].try_into().expect("four bytes"));
@@ -68389,8 +68391,8 @@ fn a_premium_kill_pays_half_again_the_monsters_exp() {
     );
     sql(
         &database,
-        "UPDATE account SET exp_premium_expire = EXTRACT(EPOCH FROM NOW())::bigint + 3600 WHERE \
-         login = 'alice'",
+        "UPDATE account SET exp_premium_expire = floor(EXTRACT(EPOCH FROM NOW()))::bigint \
+         + 3600 WHERE login = 'alice'",
     );
     let (mut alpha, listed, _items) = load_character(&server, b"alice", 0);
     let alpha_vid = listed.id;
