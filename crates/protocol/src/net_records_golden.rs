@@ -16,19 +16,38 @@ use std::fmt::{self, Write};
 use crate::cg_account::{
     CgEnterGame, CgLogin, CgLoginByKey, CgPlayerCreate, CgPlayerDelete, CgPlayerSelect,
 };
+use crate::cg_attack::CgAttack;
 use crate::cg_client_version::{CgClientVersion, CgClientVersionHeader};
 use crate::cg_handshake::{CgHandshakeHeader, CgInboundHandshake};
+use crate::cg_item_drop2::CgItemDrop2;
+use crate::cg_item_move::{CgItemMove, CgItemPos};
+use crate::cg_item_pickup::CgItemPickup;
+use crate::cg_item_use::CgItemUse;
 use crate::cg_login::{CgEmpire, CgPong};
 use crate::cg_login3::CgLogin3;
+use crate::cg_move::CgMove;
 use crate::cg_name::CgChangeName;
+use crate::cg_pick::CgTarget;
+use crate::cg_use_skill::CgUseSkill;
+use crate::cg_vid::CgOnClick;
 use crate::gc::{
     GcAuthSuccess, GcBindUdp, GcCreateFailure, GcHandshake, GcLoginFailure, GcLoginKey,
     GcLoginSuccess, GcPhase, GcPing, GcPlayerCreateSuccess, GcPlayerDeleteSuccess,
     GcPlayerDeleteWrongSocialId, GcTimeSync,
 };
+use crate::gc_actors::{GcCharacterGoldChange, GcCharacterMove, GcTarget};
 use crate::gc_actors::{GcMainCharacter2Empire, GcMainCharacter3Bgm, GcMainCharacter4BgmVol};
 use crate::gc_fields::{GcGold, GcNamed, GcPoints, HEADER_GC_CHANGE_NAME};
+use crate::gc_nested::{GcDamageInfo, GcPointChange, GcWarp};
 use crate::gc_small::{GcHeaderAndByte, HEADER_GC_EMPIRE};
+use crate::gc_small::{
+    GcQuickSlot, GcQuickSlotAdd, GcQuickSlotSwap, HEADER_GC_CHANNEL, HEADER_GC_QUICKSLOT_DEL,
+    HEADER_GC_SAFEBOX_SIZE,
+};
+use crate::gc_vid::{
+    GcHeaderAndDword, HEADER_GC_CHARACTER_DEL, HEADER_GC_DEAD, HEADER_GC_ITEM_GROUND_DEL,
+    HEADER_GC_STUN, HEADER_GC_TIME,
+};
 use crate::simple_player::SimplePlayerRecord;
 
 /// A field value as the golden file writes it.
@@ -624,12 +643,406 @@ fn loading_records() -> Vec<Golden> {
     ]
 }
 
+fn enc(f: impl FnOnce(&mut Vec<u8>)) -> Vec<u8> {
+    let mut out = Vec::new();
+    f(&mut out);
+    out
+}
+
+fn gc_dword(
+    name: &'static str,
+    hdr_field: &'static str,
+    val_field: &'static str,
+    header: u8,
+    value: u32,
+) -> Golden {
+    Golden {
+        name,
+        codec: "gc_vid.rs GcHeaderAndDword::encode [game phase, game to client]",
+        fields: vec![(hdr_field, int(header)), (val_field, int(value))],
+        bytes: enc(|out| GcHeaderAndDword { header, value }.encode_into(out)),
+    }
+}
+
+fn gc_byte(
+    name: &'static str,
+    hdr_field: &'static str,
+    val_field: &'static str,
+    header: u8,
+    value: u8,
+) -> Golden {
+    Golden {
+        name,
+        codec: "gc_small.rs GcHeaderAndByte::encode [game phase, game to client]",
+        fields: vec![(hdr_field, int(header)), (val_field, int(value))],
+        bytes: enc(|out| GcHeaderAndByte { header, value }.encode_into(out)),
+    }
+}
+
+fn game_gc_vid_and_byte_records() -> Vec<Golden> {
+    let char_move = GcCharacterMove {
+        b_func: 1,
+        b_arg: 2,
+        b_rot: 18,
+        dw_vid: 42,
+        l_x: 100_000,
+        l_y: 200_000,
+        dw_time: 5_000,
+        dw_duration: 400,
+    };
+    vec![
+        Golden {
+            name: "TPacketGCMove",
+            codec: "gc_actors.rs GcCharacterMove::encode [game phase, game to client]",
+            fields: vec![
+                ("bHeader", int(3)),
+                ("bFunc", int(1)),
+                ("bArg", int(2)),
+                ("bRot", int(18)),
+                ("dwVID", int(42)),
+                ("lX", int(100_000)),
+                ("lY", int(200_000)),
+                ("dwTime", int(5_000)),
+                ("dwDuration", int(400)),
+            ],
+            bytes: char_move.encode(),
+        },
+        gc_dword(
+            "TPacketGCCharacterDelete",
+            "header",
+            "dwVID",
+            HEADER_GC_CHARACTER_DEL,
+            42,
+        ),
+        gc_dword("TPacketGCStun", "header", "vid", HEADER_GC_STUN, 42),
+        gc_dword("TPacketGCDead", "header", "vid", HEADER_GC_DEAD, 42),
+        gc_dword(
+            "TPacketGCItemGroundDel",
+            "header",
+            "vid",
+            HEADER_GC_ITEM_GROUND_DEL,
+            99,
+        ),
+        gc_dword("TPacketGCTime", "bHeader", "time", HEADER_GC_TIME, 123_456),
+        gc_byte(
+            "TPacketGCChannel",
+            "header",
+            "channel",
+            HEADER_GC_CHANNEL,
+            2,
+        ),
+        gc_byte(
+            "TPacketGCSafeboxSize",
+            "bHeader",
+            "bSize",
+            HEADER_GC_SAFEBOX_SIZE,
+            3,
+        ),
+        gc_byte(
+            "TPacketGCQuickSlotDel",
+            "header",
+            "pos",
+            HEADER_GC_QUICKSLOT_DEL,
+            1,
+        ),
+    ]
+}
+
+fn game_gc_slot_and_point_records() -> Vec<Golden> {
+    let qs_add = GcQuickSlotAdd {
+        pos: 0,
+        slot: GcQuickSlot {
+            slot_type: 1,
+            position: 5,
+        },
+    };
+    let qs_swap = GcQuickSlotSwap {
+        pos: 0,
+        change_pos: 1,
+    };
+    let gold_change = GcCharacterGoldChange {
+        dw_vid: 42,
+        amount: 250,
+        value: 1_250,
+    };
+    let point_change = GcPointChange {
+        header: 17,
+        vid: 42,
+        change_type: 1,
+        amount: 1,
+        value: 55,
+    };
+    vec![
+        Golden {
+            name: "TPacketGCQuickSlotAdd",
+            codec: "gc_small.rs GcQuickSlotAdd::encode [game phase, game to client]",
+            fields: vec![
+                ("header", int(28)),
+                ("pos", int(0)),
+                ("slot", V::Obj(vec![("Type", int(1)), ("Position", int(5))])),
+            ],
+            bytes: enc(|out| qs_add.encode_into(out)),
+        },
+        Golden {
+            name: "TPacketGCQuickSlotSwap",
+            codec: "gc_small.rs GcQuickSlotSwap::encode [game phase, game to client]",
+            fields: vec![("header", int(30)), ("pos", int(0)), ("change_pos", int(1))],
+            bytes: enc(|out| qs_swap.encode_into(out)),
+        },
+        Golden {
+            name: "TPacketGCGoldChange",
+            codec: "gc_actors.rs GcCharacterGoldChange::encode [game phase, game to client]",
+            fields: vec![
+                ("header", int(225)),
+                ("dwVID", int(42)),
+                ("amount", V::Big(250)),
+                ("value", V::Big(1_250)),
+            ],
+            bytes: enc(|out| gold_change.encode_into(out)),
+        },
+        Golden {
+            name: "TPacketGCPointChange",
+            codec: "gc_nested.rs GcPointChange::encode [game phase, game to client]",
+            fields: vec![
+                ("header", int(17)),
+                ("dwVID", int(42)),
+                ("Type", int(1)),
+                ("amount", V::Big(1)),
+                ("value", V::Big(55)),
+            ],
+            bytes: enc(|out| point_change.encode_into(out)),
+        },
+    ]
+}
+
+fn game_gc_combat_and_warp_records() -> Vec<Golden> {
+    let damage = GcDamageInfo {
+        header: 135,
+        vid: 42,
+        flag: 1,
+        damage: 320,
+    };
+    let target = GcTarget {
+        dw_vid: 42,
+        b_hp_percent: 75,
+        i_min_hp: 750,
+        i_max_hp: 1_000,
+        b_alliance: 0,
+        i_alliance_min_hp: 0,
+        i_alliance_max_hp: 0,
+        b_element: 2,
+    };
+    let warp = GcWarp {
+        header: 65,
+        x: 409_600,
+        y: 896_000,
+        addr: 0x0100_007F,
+        port: 13_000,
+    };
+    vec![
+        Golden {
+            name: "TPacketGCDamageInfo",
+            codec: "gc_nested.rs GcDamageInfo::encode [game phase, game to client]",
+            fields: vec![
+                ("header", int(135)),
+                ("dwVID", int(42)),
+                ("flag", int(1)),
+                ("damage", int(320)),
+            ],
+            bytes: enc(|out| damage.encode_into(out)),
+        },
+        Golden {
+            name: "TPacketGCTarget",
+            codec: "gc_actors.rs GcTarget::encode [game phase, game to client]",
+            fields: vec![
+                ("header", int(63)),
+                ("dwVID", int(42)),
+                ("bHPPercent", int(75)),
+                ("iMinHP", int(750)),
+                ("iMaxHP", int(1_000)),
+                ("bAlliance", int(0)),
+                ("iAllianceMinHP", V::Big(0)),
+                ("iAllianceMaxHP", V::Big(0)),
+                ("bElement", int(2)),
+            ],
+            bytes: enc(|out| target.encode_into(out)),
+        },
+        Golden {
+            name: "TPacketGCWarp",
+            codec: "gc_nested.rs GcWarp::encode [game phase, game to client]",
+            fields: vec![
+                ("bHeader", int(65)),
+                ("lX", int(409_600)),
+                ("lY", int(896_000)),
+                ("lAddr", int(0x0100_007F)),
+                ("wPort", int(13_000)),
+            ],
+            bytes: enc(|out| warp.encode_into(out)),
+        },
+    ]
+}
+
+fn game_cg_combat_records() -> Vec<Golden> {
+    vec![
+        Golden {
+            name: "TPacketCGAttack",
+            codec: "cg_attack.rs CgAttack::encode [game phase, client to game]",
+            fields: vec![
+                ("header", int(2)),
+                ("bType", int(0)),
+                ("dwVictimVID", int(43)),
+                ("bCRCMagicCubeProcPiece", int(1)),
+                ("bCRCMagicCubeFilePiece", int(2)),
+            ],
+            bytes: CgAttack {
+                attack_type: 0,
+                target_vid: 43,
+                magic_cube_proc_piece: 1,
+                magic_cube_file_piece: 2,
+            }
+            .encode(),
+        },
+        Golden {
+            name: "TPacketCGMove",
+            codec: "cg_move.rs CgMove::encode [game phase, client to game]",
+            fields: vec![
+                ("bHeader", int(7)),
+                ("bFunc", int(1)),
+                ("bArg", int(0)),
+                ("bRot", int(18)),
+                ("lX", int(100_000)),
+                ("lY", int(200_000)),
+                ("dwTime", int(5_000)),
+            ],
+            bytes: CgMove {
+                function: 1,
+                argument: 0,
+                rotation: 18,
+                x: 100_000,
+                y: 200_000,
+                time: 5_000,
+            }
+            .encode(),
+        },
+        Golden {
+            name: "TPacketCGUseSkill",
+            codec: "cg_use_skill.rs CgUseSkill::encode [game phase, client to game]",
+            fields: vec![
+                ("bHeader", int(52)),
+                ("dwVnum", int(1)),
+                ("dwTargetVID", int(43)),
+            ],
+            bytes: CgUseSkill {
+                skill_vnum: 1,
+                target_vid: 43,
+            }
+            .encode(),
+        },
+        Golden {
+            name: "TPacketCGItemPickUp",
+            codec: "cg_item_pickup.rs CgItemPickup::encode [game phase, client to game]",
+            fields: vec![("header", int(15)), ("vid", int(99))],
+            bytes: CgItemPickup { vid: 99 }.encode(),
+        },
+        Golden {
+            name: "TPacketCGTarget",
+            codec: "cg_pick.rs CgTarget::encode [game phase, client to game]",
+            fields: vec![("header", int(61)), ("dwVID", int(43))],
+            bytes: CgTarget { vid: 43 }.encode(),
+        },
+        Golden {
+            name: "TPacketCGOnClick",
+            codec: "cg_vid.rs CgOnClick::encode [game phase, client to game]",
+            fields: vec![("header", int(26)), ("vid", int(43))],
+            bytes: CgOnClick { vid: 43 }.encode(),
+        },
+    ]
+}
+
+fn game_cg_item_records() -> Vec<Golden> {
+    vec![
+        Golden {
+            name: "TPacketCGItemUse",
+            codec: "cg_item_use.rs CgItemUse::encode [game phase, client to game]",
+            fields: vec![
+                ("header", int(11)),
+                (
+                    "pos",
+                    V::Obj(vec![("window_type", int(1)), ("cell", int(5))]),
+                ),
+            ],
+            bytes: CgItemUse {
+                cell: CgItemPos {
+                    window_type: 1,
+                    cell: 5,
+                },
+            }
+            .encode(),
+        },
+        Golden {
+            name: "TPacketCGItemMove",
+            codec: "cg_item_move.rs CgItemMove::encode [game phase, client to game]",
+            fields: vec![
+                ("header", int(13)),
+                (
+                    "pos",
+                    V::Obj(vec![("window_type", int(1)), ("cell", int(0))]),
+                ),
+                (
+                    "change_pos",
+                    V::Obj(vec![("window_type", int(1)), ("cell", int(5))]),
+                ),
+                ("num", int(1)),
+            ],
+            bytes: CgItemMove {
+                from: CgItemPos {
+                    window_type: 1,
+                    cell: 0,
+                },
+                to: CgItemPos {
+                    window_type: 1,
+                    cell: 5,
+                },
+                count: 1,
+            }
+            .encode(),
+        },
+        Golden {
+            name: "TPacketCGItemDrop2",
+            codec: "cg_item_drop2.rs CgItemDrop2::encode [game phase, client to game]",
+            fields: vec![
+                ("header", int(20)),
+                (
+                    "pos",
+                    V::Obj(vec![("window_type", int(1)), ("cell", int(3))]),
+                ),
+                ("gold", int(0)),
+                ("count", int(5)),
+            ],
+            bytes: CgItemDrop2 {
+                cell: CgItemPos {
+                    window_type: 1,
+                    cell: 3,
+                },
+                gold: 0,
+                count: 5,
+            }
+            .encode(),
+        },
+    ]
+}
+
 fn golden_json() -> Result<String, fmt::Error> {
     let mut records = handshake_records();
     records.extend(auth_records());
     records.extend(select_records());
     records.extend(main_character_records());
     records.extend(loading_records());
+    records.extend(game_gc_vid_and_byte_records());
+    records.extend(game_gc_slot_and_point_records());
+    records.extend(game_gc_combat_and_warp_records());
+    records.extend(game_cg_combat_records());
+    records.extend(game_cg_item_records());
     let mut out = String::from(
         "{\n\"source\": \"crates/protocol/src/net_records_golden.rs\",\n\"records\": [\n",
     );

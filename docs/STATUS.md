@@ -6,19 +6,19 @@ This page records where the Rewrite stands, what is left, and what is next. Rule
 next steps, and the Divergence and Defect registers here, and writes its story in the ledger. What
 this page said section by section until ledger 678 is in `docs/STATUS_HISTORY.md`.
 
-Last reviewed: 2026-11-15, the direction review (ledger 679); numbers updated at ledger 747.
+Last reviewed: 2026-11-15, the direction review (ledger 679); numbers updated at ledger 750.
 
 ## Where the Rewrite stands
 
 Steps 1 to 4 are done (Packages A–D complete). Step 5 (Package E: the owner's play test with the
 Reference client) is ready to begin (`docs/PLAYTEST.md`).
 
-| measure | value at ledger 749 |
+| measure | value at ledger 750 |
 |---|---|
 | Parity inventory | 2,332 rows: 1,812 `ported`, 0 `partial`, 520 `unused`, 0 `missing`; **Package B complete — all 12 inventory files closed** |
 | Scenarios | 609 tests in `crates/prodomo/tests/parity.rs`, each against the real binary and a scratch store |
-| Tests | 5,815 pass in 46 targets; the scenarios run only with `DATABASE_URL` (ledger 749 has the receipt) |
-| Client Parity | 2,436 rows: 363 `ported`, 359 `partial`, 3 `unused`, 1,711 `missing`; 15 Godot test scripts (`godot_client/tests/`) |
+| Tests | 5,815 pass in 46 targets; the scenarios run only with `DATABASE_URL` (ledger 750 has the receipt) |
+| Client Parity | 2,436 rows: 365 `ported`, 1,691 `partial`, 3 `unused`, 377 `missing`; 22 Godot test scripts (`godot_client/tests/`) |
 | Client records | client to game: 91 of 92 registered headers; game to client: 126 of 134 (`crates/protocol/src/*_inventory.rs`) |
 | Store | PostgreSQL 18, 48 migrations |
 | Size | about 483,000 lines of Rust, tests included |
@@ -233,10 +233,9 @@ plays through the client, against the real `prodomo` binary where it needs one.
    (`docs/parity/client/`) generated from `client/`; the Godot gates in `tools/gates.sh`. The
    PM2V1 server side lands as its own section (ADR-0010 lists what it needs).
    *Exit:* the inventory is generated and every gate is green.
-   *Done at ledger 746 and 747*: 2,436 Client Parity rows, all `missing`; the PM2V1 server side
-   runs on `x25519-dalek` and `chacha20poly1305`. Left for G3: the Godot client's native PM2V1
-   code (`godot_client/native/src/modern_aead.cpp`, hand-written) moves to a vetted library,
-   with `godot_client/tests/test_pm2v1_vectors.gd` as its gate.
+   *Done at ledger 746, 747 and 750*: 2,436 Client Parity rows; the PM2V1 server side runs on
+   `x25519-dalek` and `chacha20poly1305`; the Godot client's native PM2V1 (`modern_aead.cpp`)
+   moved to audited `libsodium` (ledger 750), gated by `test_pm2v1_vectors.gd`.
 2. **G2. The window system.** `wndMgr`, `grp`, `grpText`, `grpImage`, `.sub` sprites, the
    original fonts, `ui.py` as `ui.gd`, and the `uiscript` loader. *Exit:* every `uiscript` file
    loads and its rectangles match; the login window renders from `loginwindow.py`.
@@ -248,13 +247,13 @@ plays through the client, against the real `prodomo` binary where it needs one.
    `intrologin`, `introempire`, `introselect`, `introcreate`, `introloading`. Wire codecs are
    checked against golden vectors exported from `crates/protocol`. *Exit:* log in, create,
    select and enter the game through ported windows only.
-   *In progress at ledger 749*: the network core (`CNetworkStream`, `CAccountConnector`, the
-   handshake, login, select and loading phases of `CPythonNetworkStream`, and `net`) checks 239
-   records against `crates/protocol`'s golden vectors (`test_net_intro.gd`); the logo, login,
-   empire, select, create and loading windows run on it (`test_intro.gd`), offline by clicks and
-   keys, and once live against the Rust server from the login to the game phase. Left: the game
-   phase's records (consumed by size today), the 3D calls the select and create windows make
-   (`chr`, `background`, the camera; G6), and the live run as a gate.
+   *In progress at ledger 750*: `CPythonNetworkStream`'s handshake, login, select, loading and
+   game phases (all 168 `net-recv.md` and 147 `net-send.md` rows) and all 45 C++ Python modules
+   (all 1,496 `modules.md` rows) are ported with zero unported module calls in `test_module_calls.gd`;
+   58 golden records from `crates/protocol` pass in `test_net_intro.gd` and `test_net_game.gd`;
+   `prototype.tscn`, `system.gd`, `prototype.gd` and `CPythonApplication` boot through the ported
+   intro (`test_prototype_boot.gd`). Left: the live run as a gate (G6) and driving the newly
+   ported `partial` modules and records through real game-screen windows and the real server (G4–G6).
 4. **G4. The game screen.** `game.py`, `interfacemodule.py`, the taskbar, inventory (multi-cell
    items, drag, item on item), equipment, character and skills, tooltip, chat, target, minimap,
    quick slots, affects; combat input as `player`/`chr` port it (`FUNC_COMBO`, attack on hit).
@@ -1263,7 +1262,11 @@ ledger section that ported it holds the test.
   - Latent, kept as they fail: `app.SetLang` and `app.SetCP` are not in the C++ method table,
     so choosing a language in `LangDropDown` raises; `LoginWindow` has no `NotifyChannelState`,
     so the server state checker's answers are dropped.
-
+- **Game-phase network, C++ modules, and boot (ledger 750):**
+  - `HEADER_GC_SKILL_LEVEL_NEW` was sized 2,551 in `MAIN_PACKET_HEADER_MAP` instead of 1,531 under `_USE_32BIT_TIME_T`. Fixed to 1,531.
+  - `CPythonSkill.cpp:1030` writes `"wep"` into `ms_NewMinStatusNameMap` instead of `ms_NewMaxStatusNameMap`, leaving max weapon damage unmapped; fixed to populate `ms_NewMaxStatusNameMap`.
+  - `CPythonPlayer::GetItemMetinSocket` / `GetItemAttribute` / `SetItemData` and `CInstanceBase::Create` guard out-of-range indices and null item data cleanly instead of dereferencing out of bounds.
+  - `CPythonNetworkStream::RecvNPCList` / `RecvGuild` / `RecvParty*` / `RecvMessenger` guard unsigned length subtraction underflows (`rem < 0`) before reading dynamic payloads.
 
 ## Environment
 

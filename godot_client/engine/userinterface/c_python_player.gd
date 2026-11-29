@@ -1,0 +1,1485 @@
+# UserInterface/PythonPlayer.cpp, PythonPlayerSkill.cpp, PythonPlayerInput*.cpp:
+# CPythonPlayer, the local player's inventory/equipment/DS/belt/switchbot/aura slots,
+# status points, skills & cooldowns, quickslots, party, target, input, auto-potion,
+# emotions, and world boss ranking.
+class_name CPythonPlayer
+extends RefCounted
+
+# PythonPlayer.h constants
+const MB_LEFT := 0
+const MB_RIGHT := 1
+const MB_MIDDLE := 2
+
+const MBF_SMART := 0
+const MBF_MOVE := 1
+const MBF_CAMERA := 2
+const MBF_ATTACK := 3
+const MBF_SKILL := 4
+const MBF_AUTO := 5
+
+const MBS_CLICK := 0
+const MBS_PRESS := 1
+
+const AUTO_POTION_TYPE_HP := 0
+const AUTO_POTION_TYPE_SP := 1
+const AUTO_POTION_TYPE_NUM := 2
+
+const INVENTORY_OPEN_KEY_VNUM := 72319
+const INVENTORY_OPEN_KEY_VNUM2 := 72320
+
+const REFINE_CANT := 0
+const REFINE_OK := 1
+const REFINE_ALREADY_MAX_SOCKET_COUNT := 2
+const REFINE_NEED_MORE_GOOD_SCROLL := 3
+const REFINE_CANT_MAKE_SOCKET_ITEM := 4
+const REFINE_NOT_NEXT_GRADE_ITEM := 5
+const REFINE_CANT_REFINE_METIN_TO_EQUIPMENT := 6
+const REFINE_CANT_REFINE_ROD := 7
+
+const ATTACH_METIN_CANT := 0
+const ATTACH_METIN_OK := 1
+const ATTACH_METIN_NOT_MATCHABLE_ITEM := 2
+const ATTACH_METIN_NO_MATCHABLE_SOCKET := 3
+const ATTACH_METIN_NOT_EXIST_GOLD_SOCKET := 4
+const ATTACH_METIN_CANT_ATTACH_TO_EQUIPMENT := 5
+
+const DETACH_METIN_CANT := 0
+const DETACH_METIN_OK := 1
+
+const DIK_UP := 200
+const DIK_LEFT := 203
+const DIK_RIGHT := 205
+const DIK_DOWN := 208
+const DIR_UP := 0
+const DIR_DOWN := 1
+const DIR_LEFT := 2
+const DIR_RIGHT := 3
+const KEYBOARD_UD_NONE := 0
+const KEYBOARD_UD_UP := 1
+const KEYBOARD_UD_DOWN := 2
+const KEYBOARD_LR_NONE := 0
+const KEYBOARD_LR_LEFT := 1
+const KEYBOARD_LR_RIGHT := 2
+
+const SKILL_SLOT_COUNT := 256
+const QUICKSLOT_MAX_NUM := 36
+const QUICKSLOT_MAX_POS := 12
+const QUICKSLOT_MAX_LINE := 4
+const ITEM_SOCKET_SLOT_MAX_NUM := 6
+const ITEM_ATTRIBUTE_SLOT_MAX_NUM := 7
+const AURA_SLOT_MAX := 3
+
+const POINT_GAYA := 175
+const POINT_BLACK := 176
+const POINT_SECURED_STATE := 177
+
+static var _instance: CPythonPlayer = null
+
+
+static func Instance() -> CPythonPlayer:
+	if _instance == null:
+		_instance = CPythonPlayer.new()
+	return _instance
+
+
+static func _MakeEmptyItem() -> Dictionary:
+	return {
+		"vnum": 0,
+		"count": 0,
+		"flags": 0,
+		"anti_flags": 0,
+		"alSockets": [0, 0, 0, 0, 0, 0],
+		"aAttr": [
+			{"bType": 0, "sValue": 0},
+			{"bType": 0, "sValue": 0},
+			{"bType": 0, "sValue": 0},
+			{"bType": 0, "sValue": 0},
+			{"bType": 0, "sValue": 0},
+			{"bType": 0, "sValue": 0},
+			{"bType": 0, "sValue": 0},
+		],
+		"transmutation": 0,
+		"refine_element": 0,
+	}
+
+
+static func _MakeEmptySkill() -> Dictionary:
+	return {
+		"iType": 0,
+		"iIndex": 0,
+		"iGrade": 0,
+		"iLevel": 0,
+		"fcurEfficientPercentage": 0.0,
+		"fnextEfficientPercentage": 0.0,
+		"isCoolTime": false,
+		"fCoolTime": 0.0,
+		"fLastUsedTime": 0.0,
+		"bActive": false,
+	}
+
+
+# Player status & identity
+var m_stName: String = ""
+var m_dwMainCharacterIndex: int = 0
+var m_dwRace: int = 0
+var m_dwPlayTime: int = 0
+var m_adwStatus: Dictionary = {}  # point_type -> int
+
+# Inventories: keyed by window_type -> Dictionary(cell -> TItemData dict)
+var m_ItemSlots: Dictionary = {}
+
+# Skills & cooldowns
+var m_aSkillInst: Array = []  # SKILL_SLOT_COUNT dicts
+var m_dwCurrentSkillIndex: int = 0
+var m_bCoolTimeEnabled: bool = true
+var m_bLevelLimitEnabled: bool = true
+var m_isWeaponAttackBonusFlag: bool = false
+
+# Quickslots
+var m_aQuickSlot: Array = []  # QUICKSLOT_MAX_NUM dicts {"Type": 0, "Position": 0}
+var m_dwQuickPageIndex: int = 0
+
+# Party: pid -> {"dwPID", "strName", "byState", "byHPPercentage", "sAffects": [7 ints], "bLeader": bool}
+var m_PartyMemberMap: Dictionary = {}
+
+# Target & combat input
+var m_dwVIDReserved: int = 0
+var m_dwIIDReserved: int = 0
+var m_dwTargetVID: int = 0
+var m_dwTargetEndTime: int = 0
+var m_isAttackKeyDown: bool = false
+# PVP / Duel / Revenge / CantFight VID sets (PythonPlayer.h)
+var m_ChallengeInstanceSet: Dictionary = {}
+var m_RevengeInstanceSet: Dictionary = {}
+var m_CantFightInstanceSet: Dictionary = {}
+
+# Keyboard & movement state (PythonPlayerInputKeyboard.cpp)
+var m_isUp: bool = false
+var m_isDown: bool = false
+var m_isLeft: bool = false
+var m_isRight: bool = false
+var m_isDirKey: bool = false
+var m_fCurrentMoveDir: float = 0.0
+var m_isMoving: bool = false
+var m_fCameraRotation: float = 0.0
+var m_dwAutoAttackTargetVID: int = 0
+var m_isDestPosition: bool = false
+var m_ixDestPos: int = 0
+var m_iyDestPos: int = 0
+var m_isConsumingStamina: bool = false
+var m_fCurrentStamina: float = 0.0
+var m_fConsumeStaminaPerSec: float = 0.0
+var m_iLastUpdateMsec: int = 0
+var m_bPremium: bool = false
+var m_iPremiumTime: int = 0
+var m_bTargetEffectRendered: bool = false
+
+var m_isComboSkillFlag: bool = false
+var m_isMouseWalking: bool = false
+var m_isQuickCameraMode: bool = false
+var m_fAutoCameraRotationSpeed: float = 0.0
+var m_aeMBFButton: Array = [MBF_SMART, MBF_CAMERA]
+var m_aeMBSButton: Array = [MBS_CLICK, MBS_CLICK]
+var m_iMouseMiddleButtonState: int = 0
+var m_ppyGameWindow: Variant = null
+var m_isOpenPrivateShop: bool = false
+var m_isObserverMode: bool = false
+var m_isMountingHorse: bool = false
+var m_isActingEmotion: bool = false
+var m_iPKMode: int = 0
+var m_v3MainPosition: Vector3 = Vector3.ZERO
+var m_bPlayerVisible: bool = true
+
+# Auto-potion
+var m_kAutoPotionInfo: Array = [
+	{"bActivated": false, "currentAmount": 0, "totalAmount": 0, "inventorySlotIndex": 0},
+	{"bActivated": false, "currentAmount": 0, "totalAmount": 0, "inventorySlotIndex": 0},
+]
+
+# Emotions & affects
+var m_mapEmotionIcon: Dictionary = {}  # emotion_idx -> CGraphicImage
+var m_affects: Dictionary = {}         # (type, apply) -> bool
+var m_RegisteredEffects: Dictionary = {}
+
+# Aura refine window
+var m_bAuraRefineWindowOpen: bool = false
+var m_bAuraRefineWindowType: int = 0
+var m_aAuraItems: Array = []
+var m_aAuraActivatedSlots: Array = []
+var m_aAuraRefineInfoLevel: Array = [0, 0]
+var m_aAuraRefineInfoExpPct: Array = [0, 0]
+
+# World boss ranking
+var m_bWorldBossEnable: bool = false
+var m_vecWorldBossRanking: Array = []  # Array of {"szPlayerName", "szGuildName", "bEmpire"}
+
+# Guild & protected system
+var m_dwGuildID: int = 0
+var m_strGuildName: String = ""
+var m_strProtectedPassword: String = ""
+
+
+# PythonPlayer.cpp:15 CPythonPlayer::CPythonPlayer
+func _init() -> void:
+	Clear()
+
+
+# PythonPlayer.cpp:45 CPythonPlayer::Clear
+func Clear() -> void:
+	m_stName = ""
+	m_dwMainCharacterIndex = 0
+	m_dwRace = 0
+	m_dwPlayTime = 0
+	m_adwStatus.clear()
+
+	m_ItemSlots = {
+		GameType.INVENTORY: {},
+		GameType.EQUIPMENT: {},
+		GameType.DRAGON_SOUL_INVENTORY: {},
+		GameType.ATTR67_ADD: {},
+		GameType.AURA_REFINE: {},
+		GameType.SWITCHBOT: {},
+		GameType.BELT_INVENTORY: {},
+	}
+	m_ChallengeInstanceSet.clear()
+	m_RevengeInstanceSet.clear()
+	m_CantFightInstanceSet.clear()
+	m_isUp = false
+	m_isDown = false
+	m_isLeft = false
+	m_isRight = false
+	m_isDirKey = false
+	m_fCurrentMoveDir = 0.0
+	m_isMoving = false
+	m_fCameraRotation = 0.0
+	m_dwAutoAttackTargetVID = 0
+	m_isDestPosition = false
+	m_ixDestPos = 0
+	m_iyDestPos = 0
+	m_isConsumingStamina = false
+	m_fCurrentStamina = 0.0
+	m_fConsumeStaminaPerSec = 0.0
+	m_bPremium = false
+	m_iPremiumTime = 0
+	m_bTargetEffectRendered = false
+
+	m_aSkillInst.clear()
+	for _i in SKILL_SLOT_COUNT:
+		m_aSkillInst.append(_MakeEmptySkill())
+	m_dwCurrentSkillIndex = 0
+
+	m_aQuickSlot.clear()
+	for _i in QUICKSLOT_MAX_NUM:
+		m_aQuickSlot.append({"Type": 0, "Position": 0})
+	m_dwQuickPageIndex = 0
+
+	m_PartyMemberMap.clear()
+	m_dwTargetVID = 0
+	m_dwVIDReserved = 0
+	m_dwIIDReserved = 0
+	m_isAttackKeyDown = false
+	m_isComboSkillFlag = false
+	m_isMouseWalking = false
+	m_isOpenPrivateShop = false
+	m_isObserverMode = false
+	m_isMountingHorse = false
+	m_isActingEmotion = false
+	m_iPKMode = 0
+	m_v3MainPosition = Vector3.ZERO
+	m_bPlayerVisible = true
+
+	m_affects.clear()
+	m_bAuraRefineWindowOpen = false
+	m_bAuraRefineWindowType = 0
+static var _net_stream_override: Variant = null
+static var _char_mgr_override: Variant = null
+
+
+static func _NetStream() -> Variant:
+	if _net_stream_override != null:
+		return _net_stream_override
+	var cls: Variant = load("res://engine/userinterface/c_python_network_stream.gd")
+	if cls != null and cls.has_method("Instance"):
+		return cls.call("Instance")
+	return null
+
+
+static func _CharMgr() -> Variant:
+	if _char_mgr_override != null:
+		return _char_mgr_override
+	var cls: Variant = load("res://engine/userinterface/c_python_character_manager.gd")
+	if cls != null and cls.has_method("Instance"):
+		return cls.call("Instance")
+	return null
+
+
+# PythonPlayer.cpp:1138 CPythonPlayer::NEW_GetMainActorPtr
+func NEW_GetMainActorPtr() -> Variant:
+	var cm: Variant = _CharMgr()
+	if cm == null:
+		return null
+	if cm.has_method("GetMainInstancePtr"):
+		return cm.call("GetMainInstancePtr")
+	if cm.has_method("GetInstancePtr") and m_dwMainCharacterIndex != 0:
+		return cm.call("GetInstancePtr", m_dwMainCharacterIndex)
+	return null
+
+
+func __GetInstancePtr(dwVID: int) -> Variant:
+	var cm: Variant = _CharMgr()
+	if cm != null and cm.has_method("GetInstancePtr"):
+		return cm.call("GetInstancePtr", dwVID)
+	return null
+
+
+func __GetAliveTargetInstancePtr() -> Variant:
+	if m_dwTargetVID == 0:
+		return null
+	var inst: Variant = __GetInstancePtr(m_dwTargetVID)
+	if inst == null:
+		return null
+	if inst.has_method("IsDead") and bool(inst.call("IsDead")):
+		return null
+	return inst
+
+
+# PythonPlayer.cpp:1614-1643 PVP / Challenge / Revenge / CantFight VID sets
+func AddChallengeInstance(dwVID: int) -> void:
+	m_ChallengeInstanceSet[dwVID] = true
+
+
+func RemoveChallengeInstance(dwVID: int) -> void:
+	m_ChallengeInstanceSet.erase(dwVID)
+
+
+func IsChallengeInstance(dwVID: int) -> bool:
+	return m_ChallengeInstanceSet.has(dwVID)
+
+
+func AddRevengeInstance(dwVID: int) -> void:
+	m_RevengeInstanceSet[dwVID] = true
+
+
+func RemoveRevengeInstance(dwVID: int) -> void:
+	m_RevengeInstanceSet.erase(dwVID)
+
+
+func IsRevengeInstance(dwVID: int) -> bool:
+	return m_RevengeInstanceSet.has(dwVID)
+
+
+func AddCantFightInstance(dwVID: int) -> void:
+	m_CantFightInstanceSet[dwVID] = true
+
+
+func RemoveCantFightInstance(dwVID: int) -> void:
+	m_CantFightInstanceSet.erase(dwVID)
+
+
+func IsCantFightInstance(dwVID: int) -> bool:
+	return m_CantFightInstanceSet.has(dwVID)
+
+
+func SetPremium(bPremium: bool) -> void:
+	m_bPremium = bPremium
+
+
+func IsPremium() -> bool:
+	var pkMain: Variant = NEW_GetMainActorPtr()
+	if pkMain != null and pkMain.has_method("IsPremiumPlayer"):
+		return bool(pkMain.call("IsPremiumPlayer"))
+	return m_bPremium
+
+
+func SetPremiumTime(iTime: int) -> void:
+	m_iPremiumTime = iTime
+
+
+func GetPremiumTime() -> int:
+	var pkMain: Variant = NEW_GetMainActorPtr()
+	if pkMain != null and pkMain.has_method("GetPremiumPlayerTime"):
+		return int(pkMain.call("GetPremiumPlayerTime"))
+	return m_iPremiumTime
+
+# --- Status & identity ----------------------------------------------------------------------
+
+# PythonPlayer.cpp:120 CPythonPlayer::SetStatus
+func SetStatus(dwType: int, lValue: int) -> void:
+	m_adwStatus[dwType] = lValue
+
+
+# PythonPlayer.cpp:135 CPythonPlayer::GetStatus
+func GetStatus(dwType: int) -> int:
+	return int(m_adwStatus.get(dwType, 0))
+
+
+# PythonPlayer.cpp:150
+func SetName(c_szName: String) -> void:
+	m_stName = c_szName
+
+
+func GetName() -> String:
+	return m_stName
+
+
+func SetMainCharacterIndex(iIndex: int) -> void:
+	m_dwMainCharacterIndex = iIndex
+
+
+func GetMainCharacterIndex() -> int:
+	return m_dwMainCharacterIndex
+
+
+func IsMainCharacterIndex(dwIndex: int) -> bool:
+	return dwIndex == m_dwMainCharacterIndex
+
+
+func GetMainCharacterPosition() -> Vector3:
+	return m_v3MainPosition
+
+
+func SetMainCharacterPosition(pos: Vector3) -> void:
+	m_v3MainPosition = pos
+
+
+func GetRace() -> int:
+	return m_dwRace
+
+
+func SetRace(dwRace: int) -> void:
+	m_dwRace = dwRace
+
+
+func GetJob() -> int:
+	return m_dwRace % 4
+
+
+func SetPlayTime(dwPlayTime: int) -> void:
+	m_dwPlayTime = dwPlayTime
+
+
+func GetPlayTime() -> int:
+	return m_dwPlayTime
+
+
+func GetGuildID() -> int:
+	return m_dwGuildID
+
+
+func SetGuildID(dwGuildID: int) -> void:
+	m_dwGuildID = dwGuildID
+
+
+func GetGuildName() -> String:
+	return m_strGuildName
+
+
+func SetGuildName(szName: String) -> void:
+	m_strGuildName = szName
+
+
+# --- Inventory & Items ----------------------------------------------------------------------
+
+func _GetWindowDict(window_type: int) -> Dictionary:
+	if not m_ItemSlots.has(window_type):
+		m_ItemSlots[window_type] = {}
+	return m_ItemSlots[window_type]
+
+
+# PythonPlayer.cpp:250 CPythonPlayer::SetItemData
+func SetItemData(Cell: Dictionary, rItemInst: Dictionary) -> void:
+	var w: int = int(Cell.get("window_type", GameType.INVENTORY))
+	var c: int = int(Cell.get("cell", 0))
+	var d := _GetWindowDict(w)
+	if int(rItemInst.get("vnum", 0)) == 0:
+		d.erase(c)
+		return
+	var item_copy := _MakeEmptyItem()
+	item_copy["vnum"] = int(rItemInst.get("vnum", 0))
+	item_copy["count"] = int(rItemInst.get("count", 1))
+	item_copy["flags"] = int(rItemInst.get("flags", 0))
+	item_copy["anti_flags"] = int(rItemInst.get("anti_flags", 0))
+	if rItemInst.has("alSockets"):
+		var s: Array = rItemInst["alSockets"]
+		for i in mini(s.size(), ITEM_SOCKET_SLOT_MAX_NUM):
+			item_copy["alSockets"][i] = int(s[i])
+	if rItemInst.has("aAttr"):
+		var a: Array = rItemInst["aAttr"]
+		for i in mini(a.size(), ITEM_ATTRIBUTE_SLOT_MAX_NUM):
+			item_copy["aAttr"][i] = {
+				"bType": int(a[i].get("bType", 0)),
+				"sValue": int(a[i].get("sValue", 0)),
+			}
+	item_copy["transmutation"] = int(rItemInst.get("transmutation", 0))
+	item_copy["refine_element"] = int(rItemInst.get("refine_element", 0))
+	d[c] = item_copy
+
+
+# PythonPlayer.cpp:270 CPythonPlayer::GetItemData
+func GetItemData(Cell: Dictionary) -> Dictionary:
+	var w: int = int(Cell.get("window_type", GameType.INVENTORY))
+	var c: int = int(Cell.get("cell", 0))
+	var d := _GetWindowDict(w)
+	if d.has(c):
+		return d[c]
+	return _MakeEmptyItem()
+
+
+# PythonPlayer.cpp:285
+func GetItemIndex(Cell: Dictionary) -> int:
+	return int(GetItemData(Cell)["vnum"])
+
+
+func GetItemFlags(Cell: Dictionary) -> int:
+	return int(GetItemData(Cell)["flags"])
+
+
+func GetItemCount(Cell: Dictionary) -> int:
+	return int(GetItemData(Cell)["count"])
+
+
+func GetItemCountByVnum(dwVnum: int) -> int:
+	var total := 0
+	var inv := _GetWindowDict(GameType.INVENTORY)
+	for cell_idx: int in inv.keys():
+		if cell_idx < GameType.c_ItemSlot_Count:
+			var it: Dictionary = inv[cell_idx]
+			if int(it["vnum"]) == dwVnum:
+				total += int(it["count"])
+	return total
+
+
+func GetItemSlotIndex(dwVnum: int) -> int:
+	var inv := _GetWindowDict(GameType.INVENTORY)
+	for cell_idx: int in inv.keys():
+		if cell_idx < GameType.c_ItemSlot_Count and int(inv[cell_idx]["vnum"]) == dwVnum:
+			return cell_idx
+	return -1
+
+
+func SetItemCount(Cell: Dictionary, byCount: int) -> void:
+	var w: int = int(Cell.get("window_type", GameType.INVENTORY))
+	var c: int = int(Cell.get("cell", 0))
+	var d := _GetWindowDict(w)
+	if not d.has(c):
+		return
+	if byCount <= 0:
+		d.erase(c)
+	else:
+		d[c]["count"] = byCount
+
+
+func SetItemMetinSocket(Cell: Dictionary, dwMetinSocketIndex: int, dwMetinNumber: int) -> void:
+	if dwMetinSocketIndex < 0 or dwMetinSocketIndex >= ITEM_SOCKET_SLOT_MAX_NUM:
+		return
+	var w: int = int(Cell.get("window_type", GameType.INVENTORY))
+	var c: int = int(Cell.get("cell", 0))
+	var d := _GetWindowDict(w)
+	if not d.has(c):
+		d[c] = _MakeEmptyItem()
+	d[c]["alSockets"][dwMetinSocketIndex] = dwMetinNumber
+
+
+func GetItemMetinSocket(Cell: Dictionary, dwMetinSocketIndex: int) -> int:
+	if dwMetinSocketIndex < 0 or dwMetinSocketIndex >= ITEM_SOCKET_SLOT_MAX_NUM:
+		return 0
+	return int(GetItemData(Cell)["alSockets"][dwMetinSocketIndex])
+
+
+func SetItemAttribute(Cell: Dictionary, dwAttrIndex: int, byType: int, sValue: int) -> void:
+	if dwAttrIndex < 0 or dwAttrIndex >= ITEM_ATTRIBUTE_SLOT_MAX_NUM:
+		return
+	var w: int = int(Cell.get("window_type", GameType.INVENTORY))
+	var c: int = int(Cell.get("cell", 0))
+	var d := _GetWindowDict(w)
+	if not d.has(c):
+		d[c] = _MakeEmptyItem()
+	d[c]["aAttr"][dwAttrIndex] = {"bType": byType, "sValue": sValue}
+
+
+func GetItemAttribute(Cell: Dictionary, dwAttrIndex: int) -> Array:
+	if dwAttrIndex < 0 or dwAttrIndex >= ITEM_ATTRIBUTE_SLOT_MAX_NUM:
+		return [0, 0]
+	var a: Dictionary = GetItemData(Cell)["aAttr"][dwAttrIndex]
+	return [int(a["bType"]), int(a["sValue"])]
+
+
+func GetItemTransmutation(Cell: Dictionary) -> int:
+	return int(GetItemData(Cell)["transmutation"])
+
+
+func GetItemRefineElement(Cell: Dictionary) -> int:
+	return int(GetItemData(Cell)["refine_element"])
+
+
+func MoveItemData(SrcCell: Dictionary, DstCell: Dictionary) -> void:
+	var src_data := GetItemData(SrcCell)
+	var dst_data := GetItemData(DstCell)
+	SetItemData(DstCell, src_data)
+	SetItemData(SrcCell, dst_data)
+
+
+# PythonPlayer.cpp:410 Multi-cell inventory availability check
+func IsAvailableSlot(Cell: Dictionary, iSize: int = 1) -> bool:
+	var w: int = int(Cell.get("window_type", GameType.INVENTORY))
+	var c: int = int(Cell.get("cell", 0))
+	if not GameType.TItemPos_IsValidCell(Cell):
+		return false
+	var d := _GetWindowDict(w)
+	if w == GameType.INVENTORY and c < GameType.c_ItemSlot_Count:
+		var page := c / GameType.c_Inventory_Page_Size
+		for row_off in iSize:
+			var check_cell := c + row_off * GameType.c_Inventory_Page_Column
+			if check_cell >= (page + 1) * GameType.c_Inventory_Page_Size:
+				return false
+			if d.has(check_cell) and int(d[check_cell]["vnum"]) != 0:
+				return false
+		# Also check if an item above overlaps into this cell
+		for up in range(1, 3):
+			var above_cell := c - up * GameType.c_Inventory_Page_Column
+			if above_cell >= page * GameType.c_Inventory_Page_Size and d.has(above_cell):
+				var vnum: int = int(d[above_cell]["vnum"])
+				if vnum != 0:
+					var pItem := CItemManager.Instance().GetItemDataPointer(vnum)
+					var sz := pItem.GetSize() if pItem != null else 1
+					if sz > up:
+						return false
+		return true
+	return not d.has(c) or int(d[c]["vnum"]) == 0
+
+
+func IsEquipmentSlot(Cell: Dictionary) -> bool:
+	return GameType.TItemPos_IsEquipCell(Cell)
+
+
+func IsDSEquipmentSlot(Cell: Dictionary) -> bool:
+	var c: int = int(Cell.get("cell", 0))
+	return c >= GameType.c_DragonSoul_Equip_Start and c < GameType.c_DragonSoul_Equip_End
+
+
+func IsCostumeSlot(Cell: Dictionary) -> bool:
+	var c: int = int(Cell.get("cell", 0))
+	return c >= GameType.c_Costume_Slot_Start and c < GameType.c_Costume_Slot_Start + GameType.c_Costume_Slot_Count
+
+
+func IsBeltInventorySlot(Cell: Dictionary) -> bool:
+	return GameType.TItemPos_IsBeltInventoryCell(Cell)
+
+
+func IsEquippingBelt() -> bool:
+	var belt_cell := GameType.TItemPos(GameType.INVENTORY, GameType.c_Equipment_Start + 10)
+	return GetItemIndex(belt_cell) != 0
+
+
+func IsAvailableBeltInventoryCell(Cell: Dictionary) -> bool:
+	return IsBeltInventorySlot(Cell) and IsEquippingBelt()
+
+
+func IsValuableItem(Cell: Dictionary) -> bool:
+	var vnum := GetItemIndex(Cell)
+	if vnum == 0:
+		return false
+	var pItem := CItemManager.Instance().GetItemDataPointer(vnum)
+	if pItem == null:
+		return false
+	if pItem.GetType() == CItemData.ITEM_TYPE_WEAPON or pItem.GetType() == CItemData.ITEM_TYPE_ARMOR:
+		return true
+	for i in ITEM_ATTRIBUTE_SLOT_MAX_NUM:
+		var attr := GetItemAttribute(Cell, i)
+		if int(attr[0]) != 0:
+			return true
+	return false
+
+
+func GetItemGrade(dwItemIndex: int) -> int:
+	var pItem := CItemManager.Instance().GetItemDataPointer(dwItemIndex)
+	if pItem == null:
+		return 0
+	var name := pItem.GetName()
+	var plus_pos := name.rfind("+")
+	if plus_pos < 0:
+		return 0
+	return CItemManager._atoi(name.substr(plus_pos + 1))
+
+
+func IsRefineGradeScroll(Cell: Dictionary) -> bool:
+	var vnum := GetItemIndex(Cell)
+	var pItem := CItemManager.Instance().GetItemDataPointer(vnum)
+	if pItem == null:
+		return false
+	return pItem.GetType() == CItemData.ITEM_TYPE_USE and pItem.GetSubType() == CItemData.USE_TUNING
+
+
+func CanRefine(dwScrollVnum: int, TargetCell: Dictionary) -> int:
+	var scroll := CItemManager.Instance().GetItemDataPointer(dwScrollVnum)
+	if scroll == null or scroll.GetType() != CItemData.ITEM_TYPE_USE or scroll.GetSubType() != CItemData.USE_TUNING:
+		return REFINE_CANT
+	var target_vnum := GetItemIndex(TargetCell)
+	var target := CItemManager.Instance().GetItemDataPointer(target_vnum)
+	if target == null:
+		return REFINE_CANT
+	if target.GetType() == CItemData.ITEM_TYPE_ROD:
+		return REFINE_CANT_REFINE_ROD
+	if target.GetType() == CItemData.ITEM_TYPE_METIN:
+		return REFINE_CANT_REFINE_METIN_TO_EQUIPMENT
+	if target.GetRefine() == 0:
+		return REFINE_NOT_NEXT_GRADE_ITEM
+	return REFINE_OK
+
+
+func CanAttachMetin(dwMetinVnum: int, TargetCell: Dictionary) -> int:
+	if IsEquipmentSlot(TargetCell):
+		return ATTACH_METIN_CANT_ATTACH_TO_EQUIPMENT
+	var metin := CItemManager.Instance().GetItemDataPointer(dwMetinVnum)
+	var target := CItemManager.Instance().GetItemDataPointer(GetItemIndex(TargetCell))
+	if metin == null or target == null:
+		return ATTACH_METIN_CANT
+	if metin.GetType() != CItemData.ITEM_TYPE_METIN:
+		return ATTACH_METIN_CANT
+	var target_type := target.GetType()
+	var metin_wear := metin.GetWearFlags()
+	if target_type == CItemData.ITEM_TYPE_WEAPON and (metin_wear & CItemData.WEARABLE_WEAPON) == 0:
+		return ATTACH_METIN_NOT_MATCHABLE_ITEM
+	if target_type == CItemData.ITEM_TYPE_ARMOR and (metin_wear & CItemData.WEARABLE_BODY) == 0:
+		return ATTACH_METIN_NOT_MATCHABLE_ITEM
+	var has_empty := false
+	for i in 3:
+		var sock := GetItemMetinSocket(TargetCell, i)
+		if sock == 1:
+			has_empty = true
+			break
+	if not has_empty:
+		return ATTACH_METIN_NO_MATCHABLE_SOCKET
+	return ATTACH_METIN_OK
+
+
+func CanDetach(dwScrollVnum: int, TargetCell: Dictionary) -> int:
+	var scroll := CItemManager.Instance().GetItemDataPointer(dwScrollVnum)
+	if scroll == null or scroll.GetType() != CItemData.ITEM_TYPE_USE or scroll.GetSubType() != CItemData.USE_DETACHMENT:
+		return DETACH_METIN_CANT
+	for i in 3:
+		var sock := GetItemMetinSocket(TargetCell, i)
+		if sock > 1:
+			return DETACH_METIN_OK
+	return DETACH_METIN_CANT
+
+
+func CanUnlock(dwKeyVnum: int, TargetCell: Dictionary) -> bool:
+	var key := CItemManager.Instance().GetItemDataPointer(dwKeyVnum)
+	var box := CItemManager.Instance().GetItemDataPointer(GetItemIndex(TargetCell))
+	if key == null or box == null:
+		return false
+	return key.GetType() == CItemData.ITEM_TYPE_TREASURE_KEY and box.GetType() == CItemData.ITEM_TYPE_TREASURE_BOX
+
+
+func GetItemLink(Cell: Dictionary) -> String:
+	var vnum := GetItemIndex(Cell)
+	if vnum == 0:
+		return ""
+	var pItem := CItemManager.Instance().GetItemDataPointer(vnum)
+	var name := pItem.GetName() if pItem != null else str(vnum)
+	var sockets: Array = GetItemData(Cell)["alSockets"]
+	return "|cffffc700|Hitem:%x:%x:%x:%x:%x|h[%s]|h|r" % [
+		vnum, GetItemFlags(Cell), int(sockets[0]), int(sockets[1]), int(sockets[2]), name
+	]
+
+
+# --- Skills & Cooldowns ---------------------------------------------------------------------
+
+# PythonPlayerSkill.cpp:15 CPythonPlayer::SetSkill
+func SetSkill(dwSlotIndex: int, dwSkillIndex: int) -> void:
+	if dwSlotIndex < 0 or dwSlotIndex >= SKILL_SLOT_COUNT:
+		return
+	m_aSkillInst[dwSlotIndex]["iIndex"] = dwSkillIndex
+
+
+func SetSkillLevel(dwSlotIndex: int, dwSkillLevel: int) -> void:
+	if dwSlotIndex < 0 or dwSlotIndex >= SKILL_SLOT_COUNT:
+		return
+	m_aSkillInst[dwSlotIndex]["iLevel"] = dwSkillLevel
+
+
+func SetSkillLevel_(dwSkillIndex: int, dwSkillGrade: int, dwSkillLevel: int) -> void:
+	var slot := FindSkillSlotIndexBySkillIndex(dwSkillIndex)
+	if slot < 0:
+		return
+	m_aSkillInst[slot]["iGrade"] = dwSkillGrade
+	m_aSkillInst[slot]["iLevel"] = dwSkillLevel
+
+
+func GetSkillIndex(dwSlotIndex: int) -> int:
+	if dwSlotIndex < 0 or dwSlotIndex >= SKILL_SLOT_COUNT:
+		return 0
+	return int(m_aSkillInst[dwSlotIndex]["iIndex"])
+
+
+func FindSkillSlotIndexBySkillIndex(dwSkillIndex: int) -> int:
+	for i in SKILL_SLOT_COUNT:
+		if int(m_aSkillInst[i]["iIndex"]) == dwSkillIndex:
+			return i
+	return -1
+
+
+func GetSkillGrade(dwSlotIndex: int) -> int:
+	if dwSlotIndex < 0 or dwSlotIndex >= SKILL_SLOT_COUNT:
+		return 0
+	return int(m_aSkillInst[dwSlotIndex]["iGrade"])
+
+
+func GetSkillLevel(dwSlotIndex: int) -> int:
+	if dwSlotIndex < 0 or dwSlotIndex >= SKILL_SLOT_COUNT:
+		return 0
+	return int(m_aSkillInst[dwSlotIndex]["iLevel"])
+
+
+func GetSkillCurrentEfficientPercentage(dwSlotIndex: int) -> float:
+	if dwSlotIndex < 0 or dwSlotIndex >= SKILL_SLOT_COUNT:
+		return 0.0
+	return float(m_aSkillInst[dwSlotIndex]["fcurEfficientPercentage"])
+
+
+func GetSkillNextEfficientPercentage(dwSlotIndex: int) -> float:
+	if dwSlotIndex < 0 or dwSlotIndex >= SKILL_SLOT_COUNT:
+		return 0.0
+	return float(m_aSkillInst[dwSlotIndex]["fnextEfficientPercentage"])
+
+
+func SetSkillCoolTime(dwSkillIndex: int, fCoolTime: float) -> void:
+	var slot := FindSkillSlotIndexBySkillIndex(dwSkillIndex)
+	if slot < 0:
+		return
+	m_aSkillInst[slot]["isCoolTime"] = fCoolTime > 0.0
+	m_aSkillInst[slot]["fCoolTime"] = fCoolTime
+	m_aSkillInst[slot]["fLastUsedTime"] = float(Time.get_ticks_msec()) * 0.001
+
+
+func IsSkillCoolTime(dwSlotIndex: int) -> bool:
+	if not m_bCoolTimeEnabled or dwSlotIndex < 0 or dwSlotIndex >= SKILL_SLOT_COUNT:
+		return false
+	var sk: Dictionary = m_aSkillInst[dwSlotIndex]
+	if not bool(sk["isCoolTime"]):
+		return false
+	var elapsed := float(Time.get_ticks_msec()) * 0.001 - float(sk["fLastUsedTime"])
+	if elapsed >= float(sk["fCoolTime"]):
+		sk["isCoolTime"] = false
+		return false
+	return true
+
+
+func GetSkillCoolTime(dwSlotIndex: int) -> Array:
+	if dwSlotIndex < 0 or dwSlotIndex >= SKILL_SLOT_COUNT:
+		return [0.0, 0.0]
+	var sk: Dictionary = m_aSkillInst[dwSlotIndex]
+	var total := float(sk["fCoolTime"])
+	if not IsSkillCoolTime(dwSlotIndex):
+		return [0.0, total]
+	var elapsed := float(Time.get_ticks_msec()) * 0.001 - float(sk["fLastUsedTime"])
+	return [maxf(0.0, total - elapsed), total]
+
+
+func IsSkillActive(dwSlotIndex: int) -> bool:
+	if dwSlotIndex < 0 or dwSlotIndex >= SKILL_SLOT_COUNT:
+		return false
+	return bool(m_aSkillInst[dwSlotIndex]["bActive"])
+
+
+func SetSkillActive(dwSlotIndex: int, bActive: bool) -> void:
+	if dwSlotIndex < 0 or dwSlotIndex >= SKILL_SLOT_COUNT:
+		return
+	m_aSkillInst[dwSlotIndex]["bActive"] = bActive
+
+
+func ClickSkillSlot(dwSlotIndex: int) -> void:
+	if dwSlotIndex < 0 or dwSlotIndex >= SKILL_SLOT_COUNT:
+		return
+	var dwSkillIndex := GetSkillIndex(dwSlotIndex)
+	if dwSkillIndex == 0:
+		return
+	m_dwCurrentSkillIndex = dwSkillIndex
+	var net: Variant = _NetStream()
+	if net != null and net.has_method("SendUseSkillPacket"):
+		net.call("SendUseSkillPacket", dwSkillIndex, m_dwTargetVID)
+
+
+func ChangeCurrentSkillNumberOnly(dwSlotIndex: int) -> void:
+	if dwSlotIndex < 0 or dwSlotIndex >= SKILL_SLOT_COUNT:
+		return
+	m_dwCurrentSkillIndex = GetSkillIndex(dwSlotIndex)
+
+
+func ClearSkillDict() -> void:
+	for i in SKILL_SLOT_COUNT:
+		m_aSkillInst[i] = _MakeEmptySkill()
+
+
+# PythonPlayerInputKeyboard.cpp:6 CPythonPlayer::SetAttackKeyState
+func SetAttackKeyState(isPress: bool) -> void:
+	if isPress:
+		var pkMain: Variant = NEW_GetMainActorPtr()
+		if pkMain != null and pkMain.has_method("IsFishingMode") and bool(pkMain.call("IsFishingMode")):
+			return
+	m_isAttackKeyDown = isPress
+
+
+# PythonPlayerInputKeyboard.cpp:22 CPythonPlayer::NEW_SetSingleDIKKeyState
+func SetSingleDIKKeyState(eDIKKey: int, isPress: bool) -> void:
+	match eDIKKey:
+		DIK_UP:
+			NEW_SetSingleDirKeyState(DIR_UP, isPress)
+		DIK_DOWN:
+			NEW_SetSingleDirKeyState(DIR_DOWN, isPress)
+		DIK_LEFT:
+			NEW_SetSingleDirKeyState(DIR_LEFT, isPress)
+		DIK_RIGHT:
+			NEW_SetSingleDirKeyState(DIR_RIGHT, isPress)
+
+
+# PythonPlayerInputKeyboard.cpp:44 CPythonPlayer::NEW_SetSingleDirKeyState
+func NEW_SetSingleDirKeyState(eDirKey: int, isPress: bool) -> void:
+	match eDirKey:
+		DIR_UP:
+			m_isUp = isPress
+		DIR_DOWN:
+			m_isDown = isPress
+		DIR_LEFT:
+			m_isLeft = isPress
+		DIR_RIGHT:
+			m_isRight = isPress
+	m_isDirKey = m_isUp or m_isDown or m_isLeft or m_isRight
+	NEW_SetMultiDirKeyState(m_isLeft, m_isRight, m_isUp, m_isDown)
+
+
+# PythonPlayerInputKeyboard.cpp:67 CPythonPlayer::NEW_SetMultiDirKeyState
+func NEW_SetMultiDirKeyState(isLeft: bool, isRight: bool, isUp: bool, isDown: bool) -> void:
+	if m_isOpenPrivateShop:
+		return
+	var isAny := isLeft or isRight or isUp or isDown
+	if isAny:
+		var iUD := KEYBOARD_UD_UP if isUp else (KEYBOARD_UD_DOWN if isDown else KEYBOARD_UD_NONE)
+		var iLR := KEYBOARD_LR_LEFT if isLeft else (KEYBOARD_LR_RIGHT if isRight else KEYBOARD_LR_NONE)
+		m_fCurrentMoveDir = fposmod(360.0 + m_fCameraRotation + GetDegreeFromDirection(iUD, iLR), 360.0)
+		m_isMoving = true
+	else:
+		m_isMoving = false
+
+
+# PythonPlayerInputKeyboard.cpp:91 CPythonPlayer::GetDegreeFromDirection
+func GetDegreeFromDirection(iUD: int, iLR: int) -> float:
+	match iUD:
+		KEYBOARD_UD_UP:
+			if iLR == KEYBOARD_LR_LEFT:
+				return 45.0
+			if iLR == KEYBOARD_LR_RIGHT:
+				return -45.0
+			return 0.0
+		KEYBOARD_UD_DOWN:
+			if iLR == KEYBOARD_LR_LEFT:
+				return 135.0
+			if iLR == KEYBOARD_LR_RIGHT:
+				return -135.0
+			return 180.0
+		KEYBOARD_UD_NONE:
+			if iLR == KEYBOARD_LR_LEFT:
+				return 90.0
+			if iLR == KEYBOARD_LR_RIGHT:
+				return -90.0
+	return 0.0
+
+
+# PythonPlayerInputKeyboard.cpp: EndKeyWalkingImmediately
+func EndKeyWalkingImmediately() -> void:
+	m_isUp = false
+	m_isDown = false
+	m_isLeft = false
+	m_isRight = false
+	m_isDirKey = false
+	m_isMoving = false
+
+
+func StartMouseWalking() -> void:
+	m_isMouseWalking = true
+
+
+func EndMouseWalking() -> void:
+	m_isMouseWalking = false
+
+
+# PythonPlayerInput.cpp: ResetCameraRotation
+func ResetCameraRotation() -> void:
+	m_fCameraRotation = 0.0
+	m_fAutoCameraRotationSpeed = 0.0
+
+
+func SetQuickCameraMode(isEnable: bool) -> void:
+	m_isQuickCameraMode = isEnable
+
+
+func SetAutoCameraRotationSpeed(fRotSpeed: float) -> void:
+	m_fAutoCameraRotationSpeed = fRotSpeed
+
+
+func SetComboSkillFlag(bFlag: bool) -> void:
+	m_isComboSkillFlag = bFlag
+
+
+# PythonPlayerInput.cpp:658 CPythonPlayer::NEW_Attack
+func NEW_Attack() -> void:
+	if m_isOpenPrivateShop:
+		return
+	m_isComboSkillFlag = true
+	var pkInstMain: Variant = NEW_GetMainActorPtr()
+	if pkInstMain == null:
+		return
+	var pkInstTarget: Variant = __GetAliveTargetInstancePtr()
+	if pkInstTarget != null and pkInstMain.has_method("IsAttackableInstance"):
+		if bool(pkInstMain.call("IsAttackableInstance", pkInstTarget)):
+			if pkInstMain.has_method("NEW_AttackToDestInstanceDirection"):
+				pkInstMain.call("NEW_AttackToDestInstanceDirection", pkInstTarget)
+	elif m_isDirKey and pkInstMain.has_method("NEW_Attack"):
+		pkInstMain.call("NEW_Attack", m_fCurrentMoveDir)
+
+
+# PythonPlayer.cpp:1384 CPythonPlayer::ActEmotion
+func ActEmotion(_dwEmotionID: int) -> void:
+	var pkInstTarget: Variant = __GetAliveTargetInstancePtr()
+	if pkInstTarget == null:
+		if m_ppyGameWindow != null and m_ppyGameWindow.has_method("OnCannotShotError"):
+			m_ppyGameWindow.call("OnCannotShotError", m_dwMainCharacterIndex, "NEED_TARGET")
+		return
+	m_isActingEmotion = true
+	var net: Variant = _NetStream()
+	if net != null and net.has_method("SendChatPacket"):
+		var target_name := str(pkInstTarget.call("GetNameString")) if pkInstTarget.has_method("GetNameString") else ""
+		net.call("SendChatPacket", "/kiss %s" % target_name)
+
+
+# PythonPlayer.cpp:142 CPythonPlayer::Update
+func Update() -> void:
+	var now_msec := Time.get_ticks_msec()
+	var dt := float(now_msec - m_iLastUpdateMsec) * 0.001 if m_iLastUpdateMsec > 0 else 0.0
+	m_iLastUpdateMsec = now_msec
+
+	if m_fAutoCameraRotationSpeed != 0.0 and dt > 0.0:
+		m_fCameraRotation = fposmod(m_fCameraRotation + m_fAutoCameraRotationSpeed * dt, 360.0)
+
+	if m_isDestPosition:
+		var pInst: Variant = NEW_GetMainActorPtr()
+		var pos := m_v3MainPosition
+		if pInst != null and pInst.has_method("NEW_GetPixelPosition"):
+			pos = pInst.call("NEW_GetPixelPosition")
+		if abs(int(pos.x) - m_ixDestPos) + abs(int(pos.y) - m_iyDestPos) < 10000:
+			m_isDestPosition = false
+
+	if m_isConsumingStamina and dt > 0.0:
+		m_fCurrentStamina = maxf(0.0, m_fCurrentStamina - dt * m_fConsumeStaminaPerSec)
+		SetStatus(player_constants.STAMINA, int(m_fCurrentStamina))
+		if m_ppyGameWindow != null and m_ppyGameWindow.has_method("RefreshStamina"):
+			m_ppyGameWindow.call("RefreshStamina")
+
+	# Tick skill cooldown expiration
+	var now_sec := float(now_msec) * 0.001
+	for i in SKILL_SLOT_COUNT:
+		var sk: Dictionary = m_aSkillInst[i]
+		if bool(sk["isCoolTime"]):
+			if now_sec - float(sk["fLastUsedTime"]) >= float(sk["fCoolTime"]):
+				sk["isCoolTime"] = false
+
+	# Auto-attack / attack key tracking
+	if m_isAttackKeyDown:
+		NEW_Attack()
+	elif m_dwAutoAttackTargetVID != 0:
+		var target: Variant = __GetInstancePtr(m_dwAutoAttackTargetVID)
+		if target == null or (target.has_method("IsDead") and bool(target.call("IsDead"))):
+			m_dwAutoAttackTargetVID = 0
+
+
+# PythonPlayer.cpp:190 CPythonPlayer::Render
+func Render() -> void:
+	m_bTargetEffectRendered = m_dwTargetVID != 0 and __GetAliveTargetInstancePtr() != null
+
+func UseGuildSkill(dwSkillSlotIndex: int) -> void:
+	ClickSkillSlot(dwSkillSlotIndex)
+
+
+func AffectIndexToSkillIndex(dwAffectIndex: int) -> int:
+	return dwAffectIndex
+
+
+func SetWeaponAttackBonusFlag(bFlag: bool) -> void:
+	m_isWeaponAttackBonusFlag = bFlag
+
+
+func ToggleCoolTime() -> bool:
+	m_bCoolTimeEnabled = not m_bCoolTimeEnabled
+	return m_bCoolTimeEnabled
+
+
+func ToggleLevelLimit() -> bool:
+	m_bLevelLimitEnabled = not m_bLevelLimitEnabled
+	return m_bLevelLimitEnabled
+
+
+# --- Quickslots -----------------------------------------------------------------------------
+
+func LocalQuickSlotIndexToGlobalQuickSlotIndex(dwLocalSlotIndex: int) -> int:
+	return m_dwQuickPageIndex * QUICKSLOT_MAX_POS + dwLocalSlotIndex
+
+
+func SetQuickPage(dwPageIndex: int) -> void:
+	if dwPageIndex >= 0 and dwPageIndex < QUICKSLOT_MAX_LINE:
+		m_dwQuickPageIndex = dwPageIndex
+
+
+func GetQuickPage() -> int:
+	return m_dwQuickPageIndex
+
+
+func AddQuickSlot(dwGlobalSlotIndex: int, byType: int, byPosition: int) -> void:
+	if dwGlobalSlotIndex < 0 or dwGlobalSlotIndex >= QUICKSLOT_MAX_NUM:
+		return
+	m_aQuickSlot[dwGlobalSlotIndex] = {"Type": byType, "Position": byPosition}
+
+
+func DeleteQuickSlot(dwGlobalSlotIndex: int) -> void:
+	if dwGlobalSlotIndex < 0 or dwGlobalSlotIndex >= QUICKSLOT_MAX_NUM:
+		return
+	m_aQuickSlot[dwGlobalSlotIndex] = {"Type": 0, "Position": 0}
+
+
+func MoveQuickSlot(dwSrcIndex: int, dwDstIndex: int) -> void:
+	if dwSrcIndex < 0 or dwSrcIndex >= QUICKSLOT_MAX_NUM or dwDstIndex < 0 or dwDstIndex >= QUICKSLOT_MAX_NUM:
+		return
+	var tmp: Dictionary = m_aQuickSlot[dwSrcIndex]
+	m_aQuickSlot[dwSrcIndex] = m_aQuickSlot[dwDstIndex]
+	m_aQuickSlot[dwDstIndex] = tmp
+
+func GetGlobalQuickSlot(dwGlobalSlotIndex: int) -> Array:
+	if dwGlobalSlotIndex < 0 or dwGlobalSlotIndex >= QUICKSLOT_MAX_NUM:
+		return [0, 0]
+	var q: Dictionary = m_aQuickSlot[dwGlobalSlotIndex]
+	return [int(q["Type"]), int(q["Position"])]
+
+
+func GetLocalQuickSlot(dwLocalSlotIndex: int) -> Array:
+	return GetGlobalQuickSlot(LocalQuickSlotIndexToGlobalQuickSlotIndex(dwLocalSlotIndex))
+
+
+func RequestAddLocalQuickSlot(dwLocalSlotIndex: int, dwWndType: int, dwWndItemPos: int) -> void:
+	var g := LocalQuickSlotIndexToGlobalQuickSlotIndex(dwLocalSlotIndex)
+	AddQuickSlot(g, dwWndType, dwWndItemPos)
+
+
+func RequestAddToEmptyLocalQuickSlot(dwWndType: int, dwWndItemPos: int) -> void:
+	for i in QUICKSLOT_MAX_POS:
+		var g := LocalQuickSlotIndexToGlobalQuickSlotIndex(i)
+		if g < QUICKSLOT_MAX_NUM and int(m_aQuickSlot[g]["Type"]) == 0:
+			AddQuickSlot(g, dwWndType, dwWndItemPos)
+			return
+
+
+func RequestDeleteGlobalQuickSlot(dwGlobalSlotIndex: int) -> void:
+	DeleteQuickSlot(dwGlobalSlotIndex)
+
+
+func RequestMoveGlobalQuickSlotToLocalQuickSlot(dwGlobalSrcSlotIndex: int, dwLocalDstSlotIndex: int) -> void:
+	MoveQuickSlot(dwGlobalSrcSlotIndex, LocalQuickSlotIndexToGlobalQuickSlotIndex(dwLocalDstSlotIndex))
+
+
+func RequestUseLocalQuickSlot(dwLocalSlotIndex: int) -> void:
+	var slot := GetLocalQuickSlot(dwLocalSlotIndex)
+	if int(slot[0]) == GameType.SLOT_TYPE_SKILL:
+		ClickSkillSlot(int(slot[1]))
+
+
+func RemoveQuickSlotByValue(iType: int, iPosition: int) -> void:
+	for i in QUICKSLOT_MAX_NUM:
+		if int(m_aQuickSlot[i]["Type"]) == iType and int(m_aQuickSlot[i]["Position"]) == iPosition:
+			m_aQuickSlot[i] = {"Type": 0, "Position": 0}
+
+
+# --- Party ----------------------------------------------------------------------------------
+
+func AddPartyMember(dwPID: int, c_szName: String) -> void:
+	m_PartyMemberMap[dwPID] = {
+		"dwPID": dwPID,
+		"strName": c_szName,
+		"byState": 0,
+		"byHPPercentage": 100,
+		"sAffects": [0, 0, 0, 0, 0, 0, 0],
+		"bLeader": false,
+	}
+
+
+func UpdatePartyMemberInfo(dwPID: int, byState: int, byHPPercentage: int) -> void:
+	if not m_PartyMemberMap.has(dwPID):
+		AddPartyMember(dwPID, "")
+	m_PartyMemberMap[dwPID]["byState"] = byState
+	m_PartyMemberMap[dwPID]["byHPPercentage"] = byHPPercentage
+
+
+func UpdatePartyMemberAffect(dwPID: int, byAffectSlotIndex: int, sAffectNumber: int) -> void:
+	if not m_PartyMemberMap.has(dwPID):
+		return
+	if byAffectSlotIndex >= 0 and byAffectSlotIndex < 7:
+		m_PartyMemberMap[dwPID]["sAffects"][byAffectSlotIndex] = sAffectNumber
+
+
+func RemovePartyMember(dwPID: int) -> void:
+	m_PartyMemberMap.erase(dwPID)
+
+
+func ExitParty() -> void:
+	m_PartyMemberMap.clear()
+
+
+func IsPartyMember(dwVID: int) -> bool:
+	return m_PartyMemberMap.has(dwVID)
+
+
+func IsPartyLeader(dwVID: int) -> bool:
+	return m_PartyMemberMap.has(dwVID) and bool(m_PartyMemberMap[dwVID]["bLeader"])
+
+
+func IsPartyLeaderByPID(dwPID: int) -> bool:
+	return m_PartyMemberMap.has(dwPID) and bool(m_PartyMemberMap[dwPID]["bLeader"])
+
+
+func GetPartyMemberHPPercentage(dwPID: int) -> int:
+	if not m_PartyMemberMap.has(dwPID):
+		return 0
+	return int(m_PartyMemberMap[dwPID]["byHPPercentage"])
+
+
+func GetPartyMemberState(dwPID: int) -> int:
+	if not m_PartyMemberMap.has(dwPID):
+		return 0
+	return int(m_PartyMemberMap[dwPID]["byState"])
+
+
+func GetPartyMemberAffects(dwPID: int) -> Array:
+	if not m_PartyMemberMap.has(dwPID):
+		return [0, 0, 0, 0, 0, 0, 0]
+	return m_PartyMemberMap[dwPID]["sAffects"].duplicate()
+
+
+# --- Target, Picking, Input, AutoPotion, Emotions, Aura, WorldBoss --------------------------
+
+func SetTarget(dwVID: int, bForceChange: bool = true) -> void:
+	if bForceChange or m_dwTargetVID == 0:
+		m_dwTargetVID = dwVID
+
+
+func ClearTarget() -> void:
+	m_dwTargetVID = 0
+
+
+func GetTargetVID() -> int:
+	return m_dwTargetVID
+
+
+func OpenCharacterMenu(dwVictimActorID: int) -> void:
+	if m_ppyGameWindow != null and m_ppyGameWindow.has_method("OpenCharacterMenu"):
+		m_ppyGameWindow.call("OpenCharacterMenu", dwVictimActorID)
+
+
+func SetGameWindow(ppyObject: Variant) -> void:
+	m_ppyGameWindow = ppyObject
+
+
+func RegisterEffect(dwEID: int, c_szEftFileName: String, isCache: bool = false) -> void:
+	m_RegisteredEffects[dwEID] = {"file": c_szEftFileName, "cache": isCache}
+
+
+func SetMouseState(dwMBT: int, dwMBS: int) -> void:
+	if dwMBT >= 0 and dwMBT < m_aeMBSButton.size():
+		m_aeMBSButton[dwMBT] = dwMBS
+
+
+func SetMouseFunc(dwMBT: int, dwMBF: int) -> void:
+	if dwMBT >= 0 and dwMBT < m_aeMBFButton.size():
+		m_aeMBFButton[dwMBT] = dwMBF
+
+
+func GetMouseFunc(dwMBT: int) -> int:
+	if dwMBT >= 0 and dwMBT < m_aeMBFButton.size():
+		return int(m_aeMBFButton[dwMBT])
+	return MBF_SMART
+
+
+func SetMouseMiddleButtonState(dwMBS: int) -> void:
+	m_iMouseMiddleButtonState = dwMBS
+
+
+func PickCloseItem() -> void:
+	var dwItemID: Variant = CPythonItem.Instance().GetCloseItem(m_v3MainPosition, 300)
+	if dwItemID != null:
+		SendClickItemPacket(int(dwItemID))
+
+
+func PickCloseItemVector() -> void:
+	PickCloseItem()
+
+
+func SendClickItemPacket(dwIID: int) -> void:
+	var net: Variant = _NetStream()
+	if net != null and net.has_method("SendItemPickUpPacket"):
+		net.call("SendItemPickUpPacket", dwIID)
+
+
+func GetAutoPotionInfo(iType: int) -> Dictionary:
+	if iType < 0 or iType >= AUTO_POTION_TYPE_NUM:
+		return {"bActivated": false, "currentAmount": 0, "totalAmount": 0, "inventorySlotIndex": 0}
+	return m_kAutoPotionInfo[iType]
+
+
+func SetAutoPotionInfo(iType: int, bActivated: bool, currentAmount: int, totalAmount: int, inventorySlotIndex: int) -> void:
+	if iType < 0 or iType >= AUTO_POTION_TYPE_NUM:
+		return
+	m_kAutoPotionInfo[iType] = {
+		"bActivated": bActivated,
+		"currentAmount": currentAmount,
+		"totalAmount": totalAmount,
+		"inventorySlotIndex": inventorySlotIndex,
+	}
+
+
+func CheckAffect(dwType: int, bApplyOn: int) -> bool:
+	return bool(m_affects.get("%d:%d" % [dwType, bApplyOn], false))
+
+
+func SetAffect(dwType: int, bApplyOn: int, bEnabled: bool) -> void:
+	m_affects["%d:%d" % [dwType, bApplyOn]] = bEnabled
+
+
+func RegisterEmotionIcon(dwEmotionIndex: int, c_szFileName: String) -> void:
+	var res: CResource = CResourceManager.Instance().GetResourcePointer(c_szFileName)
+	m_mapEmotionIcon[dwEmotionIndex] = res as CGraphicImage
+
+
+func GetEmotionIconImage(dwEmotionIndex: int) -> CGraphicImage:
+	return m_mapEmotionIcon.get(dwEmotionIndex, null)
+
+
+# --- Aura Refine ----------------------------------------------------------------------------
+
+func GetAuraItemID(bSlotPos: int) -> int:
+	if bSlotPos < 0 or bSlotPos >= AURA_SLOT_MAX:
+		return 0
+	return int(m_aAuraItems[bSlotPos]["vnum"])
+
+
+func GetAuraItemCount(bSlotPos: int) -> int:
+	if bSlotPos < 0 or bSlotPos >= AURA_SLOT_MAX:
+		return 0
+	return int(m_aAuraItems[bSlotPos]["count"])
+
+
+func GetAuraItemMetinSocket(bSlotPos: int, bSocketIdx: int) -> int:
+	if bSlotPos < 0 or bSlotPos >= AURA_SLOT_MAX or bSocketIdx < 0 or bSocketIdx >= ITEM_SOCKET_SLOT_MAX_NUM:
+		return 0
+	return int(m_aAuraItems[bSlotPos]["alSockets"][bSocketIdx])
+
+
+func GetAuraItemAttribute(bSlotPos: int, bAttrIdx: int) -> Array:
+	if bSlotPos < 0 or bSlotPos >= AURA_SLOT_MAX or bAttrIdx < 0 or bAttrIdx >= ITEM_ATTRIBUTE_SLOT_MAX_NUM:
+		return [0, 0]
+	var a: Dictionary = m_aAuraItems[bSlotPos]["aAttr"][bAttrIdx]
+	return [int(a["bType"]), int(a["sValue"])]
+
+
+func IsAuraRefineWindowEmpty() -> bool:
+	for it: Dictionary in m_aAuraItems:
+		if int(it["vnum"]) != 0:
+			return false
+	return true
+
+
+func GetAuraCurrentItemSlotCount() -> int:
+	var c := 0
+	for it: Dictionary in m_aAuraItems:
+		if int(it["vnum"]) != 0:
+			c += 1
+	return c
+
+
+func IsAuraRefineWindowOpen() -> bool:
+	return m_bAuraRefineWindowOpen
+
+
+func GetAuraRefineWindowType() -> int:
+	return m_bAuraRefineWindowType
+
+
+func FineMoveAuraItemSlot() -> int:
+	for i in AURA_SLOT_MAX:
+		if int(m_aAuraItems[i]["vnum"]) == 0:
+			return i
+	return AURA_SLOT_MAX
+
+
+func SetAuraActivatedItemSlot(bAuraSlotPos: int, ItemCell: Dictionary) -> void:
+	if bAuraSlotPos >= 0 and bAuraSlotPos < AURA_SLOT_MAX:
+		m_aAuraActivatedSlots[bAuraSlotPos] = ItemCell
+
+
+func FindActivatedAuraSlot(bWindowType: int, wCell: int) -> int:
+	for i in AURA_SLOT_MAX:
+		var p: Dictionary = m_aAuraActivatedSlots[i]
+		if int(p["window_type"]) == bWindowType and int(p["cell"]) == wCell:
+			return i
+	return AURA_SLOT_MAX
+
+
+func FindUsingAuraSlot(bAuraSlotPos: int) -> Dictionary:
+	if bAuraSlotPos >= 0 and bAuraSlotPos < AURA_SLOT_MAX:
+		return m_aAuraActivatedSlots[bAuraSlotPos]
+	return GameType.NPOS()
+
+
+func GetAuraRefineInfoExpPct(bSlot: int) -> int:
+	if bSlot >= 0 and bSlot < m_aAuraRefineInfoExpPct.size():
+		return int(m_aAuraRefineInfoExpPct[bSlot])
+	return 0
+
+
+func GetAuraRefineInfoLevel(bSlot: int) -> int:
+	if bSlot >= 0 and bSlot < m_aAuraRefineInfoLevel.size():
+		return int(m_aAuraRefineInfoLevel[bSlot])
+	return 0
+
+
+# --- Protected System & World Boss ----------------------------------------------------------
+
+func ActivateProtectedSystem(szPassword: String, bActivated: bool) -> void:
+	m_strProtectedPassword = szPassword
+	SetStatus(POINT_SECURED_STATE, 1 if bActivated else 0)
+
+
+func ChangeProtectedSystemPassword(szPasswordNow: String, szPasswordNew: String) -> void:
+	if szPasswordNow == m_strProtectedPassword:
+		m_strProtectedPassword = szPasswordNew
+
+
+func SetWorldBossEnable(bEnable: bool) -> void:
+	m_bWorldBossEnable = bEnable
+
+
+func GetWorldBossEnable() -> bool:
+	return m_bWorldBossEnable
+
+
+func GetWorldBossRanking(iLine: int) -> Variant:
+	if iLine < 0 or iLine >= m_vecWorldBossRanking.size():
+		return null
+	return m_vecWorldBossRanking[iLine]
+
+
+func GetWorldBossRankingSize() -> int:
+	return m_vecWorldBossRanking.size()
+
+
+func GetMyWorldBossRanking() -> int:
+	for i in m_vecWorldBossRanking.size():
+		if str(m_vecWorldBossRanking[i].get("szPlayerName", "")) == m_stName:
+			return i
+	return -1

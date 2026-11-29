@@ -99,7 +99,18 @@ for path in "$project"/tests/test_*.gd; do
             fi ;;
     esac
     run "$name" "res://tests/$base.gd"
-    say "$name: $(command grep -a 'RESULT:' "$out/$name.log" | tail -n 1 | sed 's/^ *//')"
+    result_line=$(command grep -a 'RESULT:' "$out/$name.log" | tail -n 1 | sed 's/^ *//')
+    say "$name: ${result_line:-MISSING RESULT}"
+    if [ -z "$result_line" ] || ! printf '%s\n' "$result_line" | command grep -aqE 'RESULT: (0 failed|.* 0 FAILED)'; then
+        failed=1
+    fi
+    unexpected_fails=$(command grep -a '\[FAIL\]\|^FAIL' "$out/$name.log" | sed 's/^ *//' || true)
+    if [ "$name" = "godot-module_constants" ]; then
+        unexpected_fails=$(printf '%s\n' "$unexpected_fails" | command grep -av '^FAIL control: a wrong expectation is reported: got 1, expected 0$' || true)
+    fi
+    if [ -n "$unexpected_fails" ]; then
+        failed=1
+    fi
     command grep -a '\[FAIL\]\|^FAIL' "$out/$name.log" | sed 's/^ *//' | head -n 20 | while read -r line; do
         say "$name: $line"
     done

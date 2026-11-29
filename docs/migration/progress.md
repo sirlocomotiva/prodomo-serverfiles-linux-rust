@@ -6,19 +6,20 @@ file is rewritten after every section and goes into the section's commit.
 
 ## Where it stands
 
-- The last section is **ledger 749**. Packages A–D are closed; Package E (the owner's play test)
-  waits on the owner. **Package G** (the Godot client, ADR-0009) is under way: G1 (746, 747) and
-  G2 (748, the window system and every `uiscript` layout) are done; G3 (749) has the network
-  core and the intro windows, offline and once live. Next: the rest of G3 (the game phase's
-  records, the live intro run as a gate), then G4 (`docs/STATUS.md`, "G").
+- The last section is **ledger 750**. Packages A–D are closed; Package E (the owner's play test)
+  waits on the owner. **Package G** (the Godot client, ADR-0009) is under way: G1 (746, 747), G2
+  (748, window system and `uiscript` layouts), and the G3/G4 foundations (749, 750: PM2V1 on
+  `libsodium`, all 168 `net-recv` and 147 `net-send` records, all 45 C++ Python modules with 0
+  unported calls, `prototype.tscn` boot) are done. Next: **G4** (`game.py`, `interfacemodule.py`,
+  and core game-screen windows), then **G5** (all system UI families), then **G6** (`engine.md`
+  audit, `scenes/main.tscn` cutover, live Rust server gate).
 - Godot client conventions: `godot_client/PORTING.md`. Gates: `tools/godot_gates.sh` on the
-  host (Godot 4.7.2 at `/Applications/Godot.app`); `test_module_calls.gd` lists the module
-  functions still to port.
-- Parity: 1,812 `ported`, 520 `unused`, 0 open, of 2,332 server rows. Client Parity: 363
-  `ported`, 359 `partial`, 3 `unused`, 1,711 `missing`, of 2,436.
-- Tests: 5,815 pass in 46 targets with `DATABASE_URL`; 609 are scenarios. 15 Godot test
-  scripts.
-
+  host (Godot 4.7.2 at `/Applications/Godot.app`); `test_module_calls.gd` lists any unported
+  module calls (currently 0).
+- Parity: 1,812 `ported`, 520 `unused`, 0 open, of 2,332 server rows. Client Parity: 365
+  `ported`, 1,691 `partial`, 3 `unused`, 377 `missing`, of 2,436.
+- Tests: 5,815 pass in 46 targets with `DATABASE_URL`; 609 are scenarios. 22 Godot test scripts
+  (21 gated by `tools/godot_gates.sh`).
 ## Where things are
 
 - `AGENTS.md` ("WORKSPACE") has the map of everything outside the crates; "TEST HYGIENE" has the
@@ -70,4 +71,4 @@ file is rewritten after every section and goes into the section's commit.
 
 ## Left running or uncommitted
 
-Nothing is left running. Ledger 749 is committed and pushed.
+Nothing is left running. Ledger 750 is committed and pushed.

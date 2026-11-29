@@ -59098,3 +59098,78 @@ Godot gates on the host (Godot 4.7.2):
 
 Parity: unchanged at 2,332 server rows (1,812 `ported`, 520 `unused`); 609 scenarios. Client
 Parity: 2,436 rows, 363 `ported`, 359 `partial`, 3 `unused`, 1,711 `missing`.
+
+## 750. G3/G4 foundations: game-phase network, all 45 C++ modules, `prototype.tscn` boot, and `libsodium` PM2V1 (ADR-0009, ADR-0010)
+
+- **Native PM2V1 (`godot_client/native/`):**
+  - Replaced the hand-written X25519, ChaCha20-Poly1305 and HMAC-SHA256 primitives in
+    `godot_client/native/src/modern_aead.cpp` with audited `libsodium` (`crypto_scalarmult`,
+    `crypto_aead_chacha20poly1305_ietf_*`, `crypto_auth_hmacsha256_*`), statically linked into
+    `bin/libmetin2_native.macos.dylib` via `CMakeLists.txt`.
+  - `test_pm2v1_vectors.gd` passes against the RFC 7748/8439 vectors and the Rust server's golden
+    bytes (0 failed).
+- **Game-phase network stream (`godot_client/engine/userinterface/`):**
+  - Split `CPythonNetworkStream` along the Reference client's `.cpp` boundaries into
+    `c_python_network_stream_base.gd`, `c_python_network_stream_phase_game_actor.gd`,
+    `c_python_network_stream_phase_game_item.gd`, `c_python_network_stream_phase_game.gd`, and
+    `c_python_network_stream.gd`, porting all 168 `net-recv.md` and 147 `net-send.md` handlers and
+    senders and all 175 `modules/net.gd` functions.
+  - Fixed `HEADER_GC_SKILL_LEVEL_NEW` wire width in `MAIN_PACKET_HEADER_MAP` from 2,551 to 1,531
+    (`_USE_32BIT_TIME_T`), `RecvAffectAddPacket`'s `bPointIdxApplyOn` field read,
+    `RecvTargetCreatePacketNew`, and `SendItemCheckinPrivateShopPacket`'s `TSrcPos` packing.
+  - Extended `crates/protocol/src/net_records_golden.rs` and
+    `godot_client/tests/golden/net_records.json` from 33 to 58 golden records (adding 25
+    game-phase records). `test_net_game.gd` and `test_net_phases_parity.gd` pass (0 failed each).
+- **All 45 C++ Python modules (`godot_client/modules/`, `godot_client/engine/`):**
+  - Ported `player`, `item`, `skill` (`CPythonPlayer`, `CPythonItem`, `CItemData`, `CItemManager`,
+    `CPythonSkill`), `chr`, `chrmgr` (`CInstanceBase`, `CPythonCharacterManager`,
+    `CNetworkActorManager` wired onto existing 3D `ActorInstance` nodes), `app`, `systemSetting`
+    (`CPythonApplication`, `CPythonSystem`), plus all remaining world, rendering, audio, utility,
+    chat, quest, event, commerce, social, and Prodomo custom modules (`background`, `miniMap`,
+    `textTail`, `effect`, `fly`, `grpThing`, `snd`, `nonplayer`, `loading`, `chat`, `quest`,
+    `event`, `eventMgr`, `cfg`, `pack`, `profiler`, `udp`, `absData`, `shop`, `privateShop`,
+    `exchange`, `safebox`, `guild`, `messenger`, `sash`, `changelook`, `switchbot`, `cube_renewal`,
+    `battlepass`, `biologist`), and completed all remaining functions on `ServerStateChecker`,
+    `dbg`, `grp`, `grpImage`, `grpText`, `ime`, `wndMgr`.
+  - `test_module_calls.gd` now reports **0 not yet ported (0 functions)** across 213 files (755
+    ported calls, 23 latent Defects).
+- **Application boot (`godot_client/scenes/prototype.tscn`, `godot_client/ui/system.gd`,
+  `godot_client/ui/prototype.gd`):**
+  - Boots `CPythonApplication` through `system.gd` -> `prototype.gd` -> `networkModule.MainStream`
+    and the ported intro windows (`test_prototype_boot.gd`: 0 failed). `scenes/main.tscn` stays on
+    the legacy client until G4–G6 complete.
+- **Client Parity:** 2,436 rows: 365 `ported` (`ui.prototype` and `ui.system` driven through
+  `prototype.tscn` and intro windows in `test_prototype_boot.gd::_test_prototype_scene_boot_and_phases`),
+  1,691 `partial` (all 1,339 remaining `modules.md`, 155 `net-recv.md`, 140 `net-send.md`, and 5
+  `system.*` class rows moved from `missing` to `partial` pending window/live play-through per
+  `docs/parity/spec.md:103-105`), 3 `unused`, 377 `missing` (327 in `ui-modules.md`, 50 in `engine.md`).
+
+Gates for 750 (2026-11-29), `tools/gates.sh` in `rust:1.100.0-bookworm` (Podman on macOS) with
+`DATABASE_URL=postgres://prodomo:...@prodomo-pg18:5432/prodomo`, cargo 1.100.0 and rustc 1.100.0.
+All of the following passed on the first run with zero failures:
+
+- fmt, build and Clippy;
+- without `DATABASE_URL`: 5,815 passed, 0 failed in 46 targets (`net_records_golden` and
+  `client_inventory_rows_keep_the_rules` included);
+- with `DATABASE_URL`: 5,815 passed, 0 failed in 46 targets (733 s);
+- doc-tests and `cargo doc`;
+- `temp-files` 0, `servers` 0, `cores` 0;
+- `scratch-dbs` 0, checked with `podman exec prodomo-pg18 psql`;
+- `allows` 132.
+
+Godot gates on the host (Godot 4.7.2):
+
+- `godot-scripts` 373 checked, 0 broken;
+- `godot-chat_quest_event_modules`, `godot-chr_chrmgr`, `godot-commerce_social_systems_modules`,
+  `godot-core_modules_parity`, `godot-grp_graphics`, `godot-intro`, `godot-module_calls`,
+  `godot-module_constants`, `godot-net_game`, `godot-net_intro`, `godot-net_phases_parity`,
+  `godot-player_item_skill`, `godot-pm2v1_vectors`, `godot-prototype_boot`, `godot-slot_window`,
+  `godot-ui_module`, `godot-uiscript_eval`, `godot-uiscript_windows`, `godot-window_system`,
+  `godot-world_modules`: 0 failed each;
+- `godot-metin2_port` 59 passed, 0 failed;
+- `godot-module_calls`: 213 files, 755 ported, 0 not yet ported (0 functions), 23 latent defects,
+  30 through a local of a module's name;
+- `godot-left` 0.
+
+Parity: unchanged at 2,332 server rows (1,812 `ported`, 520 `unused`); 609 scenarios. Client
+Parity: 2,436 rows, 365 `ported`, 1,691 `partial`, 3 `unused`, 377 `missing`.

@@ -1,0 +1,41 @@
+[gd_scene load_steps=2 format=3]
+
+[sub_resource type="GDScript" id="GDScript_prototype_boot"]
+script/source = "extends Node
+## Boots the ported Reference client application via system.Boot() -> prototype.StartApp()
+## and CPythonApplication, stepping CPythonApplication.Process() each frame.
+
+var app_instance: CPythonApplication = null
+var main_stream: Object = null
+
+
+func _ready() -> void:
+	app_instance = CPythonApplication.new()
+	app_instance.Initialize(self)
+	var cmdline := \" \".join(OS.get_cmdline_args())
+	main_stream = system.Boot(cmdline, false)
+
+
+func _process(_delta: float) -> void:
+	if app_instance == null:
+		return
+	if app_instance.m_bQuitMessage:
+		set_process(false)
+		var tree := get_tree()
+		if tree != null:
+			tree.quit(app_instance.m_iQuitCode)
+		return
+	if not app_instance.Process():
+		set_process(false)
+
+
+func _exit_tree() -> void:
+	prototype.ShutdownApp()
+	if app_instance != null:
+		app_instance.Destroy()
+		app_instance = null
+	main_stream = null
+"
+
+[node name="PrototypeApp" type="Node"]
+script = SubResource("GDScript_prototype_boot")

@@ -162,9 +162,9 @@ static func SetTCPSendBufferSize(bufSize: int) -> void:
 	CPythonNetworkStream.Instance().SetSendBufferSize(bufSize)
 
 
-# PythonNetworkStreamModule.cpp:396 netSetUDPRecvBufferSize (its body is commented out).
-static func SetUDPRecvBufferSize(_bufSize: int) -> void:
-	pass
+# PythonNetworkStreamModule.cpp:396 netSetUDPRecvBufferSize
+static func SetUDPRecvBufferSize(bufSize: int) -> void:
+	CPythonNetworkStream._CallInstance("CPythonNetworkDatagram", "SetRecvBufferSize", [bufSize])
 
 
 # PythonNetworkStreamModule.cpp:406 netSetMarkServer
@@ -177,9 +177,9 @@ static func ConnectTCP(szAddr: String, port: int) -> void:
 	CPythonNetworkStream.Instance().ConnectLoginServer(szAddr, port)
 
 
-# PythonNetworkStreamModule.cpp:436 netConnectUDP (its body is commented out).
-static func ConnectUDP(_c_szIP: String, _iPort: int) -> void:
-	pass
+# PythonNetworkStreamModule.cpp:436 netConnectUDP
+static func ConnectUDP(c_szIP: String, iPort: int) -> void:
+	CPythonNetworkStream._CallInstance("CPythonNetworkDatagram", "SetConnection", [c_szIP, iPort])
 
 
 # PythonNetworkStreamModule.cpp:449 netConnectToAccountServer
@@ -337,3 +337,620 @@ static func GetLanguage() -> int:
 # PythonNetworkStreamModule.cpp:2062 netSetLanguage
 static func SetLanguage(bLanguage: int) -> void:
 	CPythonNetworkStream.Instance().SetLanguage(bLanguage & 0xFF)
+
+
+# --- Game-phase functions (G4) ----------------------------------------------------------------
+
+static func _ItemPos(a: Variant, b: Variant = null) -> Dictionary:
+	if b == null:
+		return {"window_type": 1, "cell": int(a)}
+	return {"window_type": int(a), "cell": int(b)}
+
+
+# PythonNetworkStreamModule.cpp netSendAuraRefineCheckIn
+static func SendAuraRefineCheckIn(srcPos: Variant, dstPos: Variant, bType: int) -> void:
+	var src: Dictionary = srcPos if srcPos is Dictionary else _ItemPos(srcPos[0], srcPos[1])
+	var dst: Dictionary = dstPos if dstPos is Dictionary else _ItemPos(dstPos[0], dstPos[1])
+	CPythonNetworkStream.Instance().SendAuraRefineCheckIn(src, dst, bType)
+
+
+# PythonNetworkStreamModule.cpp netSendAuraRefineCheckOut
+static func SendAuraRefineCheckOut(dstPos: Variant, bType: int) -> void:
+	var dst: Dictionary = dstPos if dstPos is Dictionary else _ItemPos(dstPos[0], dstPos[1])
+	CPythonNetworkStream.Instance().SendAuraRefineCheckOut(dst, bType)
+
+
+# PythonNetworkStreamModule.cpp netSendAuraRefineAccept
+static func SendAuraRefineAccept(bType: int) -> void:
+	CPythonNetworkStream.Instance().SendAuraRefineAccept(bType)
+
+
+# PythonNetworkStreamModule.cpp netSendAuraRefineCancel
+static func SendAuraRefineCancel() -> void:
+	CPythonNetworkStream.Instance().SendAuraRefineCancel()
+
+
+# PythonNetworkStreamModule.cpp netSendRequestEventQuest
+static func SendRequestEventQuest(szString: String) -> void:
+	CPythonNetworkStream.Instance().SendRequestEventQuest(szString)
+
+
+# PythonNetworkStreamModule.cpp netSendRequestEventData
+static func SendRequestEventData(iMonth: int) -> void:
+	CPythonNetworkStream.Instance().SendRequestEventData(iMonth)
+
+
+# PythonNetworkStreamModule.cpp netSendAttr67AddPacket
+static func SendAttr67AddPacket(bWindowType: int, wSlotIndex: int, bMaterialCount: int, bSupportCount: int, bSupportWindowType: int, wSupportSlotIndex: int) -> void:
+	var data := {
+		"byRegistItemPos": {"window_type": bWindowType, "cell": wSlotIndex},
+		"byMaterialCount": bMaterialCount,
+		"bySupportItemPos": {"window_type": bSupportWindowType, "cell": wSupportSlotIndex},
+		"bySupportItemCount": bSupportCount,
+	}
+	CPythonNetworkStream.Instance().SendAttr67AddPacket(data, true)
+
+
+# PythonNetworkStreamModule.cpp netSendAttr67ClosePacket
+static func SendAttr67ClosePacket() -> void:
+	CPythonNetworkStream.Instance().SendAttr67ClosePacket()
+
+
+# PythonNetworkStreamModule.cpp netSendChangeLanguagePacket
+static func SendChangeLanguagePacket(bLanguage: int) -> void:
+	CPythonNetworkStream.Instance().SendChangeLanguagePacket(bLanguage)
+
+
+# PythonNetworkStreamModule.cpp netSendWhisperDetails
+static func SendWhisperDetails(szName: String) -> void:
+	CPythonNetworkStream.Instance().SendWhisperDetails(szName)
+
+
+# PythonNetworkStreamModule.cpp netWarp
+static func Warp(iX: int, iY: int) -> void:
+	CPythonNetworkStream.Instance().Warp(iX, iY)
+
+
+# PythonNetworkStreamModule.cpp:173 netIsTest: __TEST__ undefined in release build.
+static func IsTest() -> int:
+	return 0
+
+
+# PythonNetworkStreamModule.cpp netToggleGameDebugInfo
+static func ToggleGameDebugInfo() -> void:
+	CPythonNetworkStream.Instance().ToggleGameDebugInfo()
+
+
+# PythonNetworkStreamModule.cpp netTargetInfoLoad
+static func SendTargetInfoLoad(dwVID: int) -> void:
+	CPythonNetworkStream.Instance().SendTargetInfoLoadPacket(dwVID)
+
+
+# PythonNetworkStreamModule.cpp netSendWorldBossRequestInfo
+static func SendWorldBossRequestInfo() -> void:
+	CPythonNetworkStream.Instance().SendWorldBossRequestInfo()
+
+
+# PythonNetworkStreamModule.cpp netSendWorldBossGetReward
+static func SendWorldBossGetReward() -> void:
+	CPythonNetworkStream.Instance().SendWorldBossGetReward()
+
+
+# PythonNetworkStreamModule.cpp netSendWorldBossRanking
+static func SendWorldBossRanking() -> void:
+	CPythonNetworkStream.Instance().SendWorldBossRanking()
+
+
+# PythonNetworkStreamModule.cpp netSendItemUsePacket
+static func SendItemUsePacket(a: int, b: Variant = null) -> void:
+	CPythonNetworkStream.Instance().SendItemUsePacket(_ItemPos(a, b))
+
+
+# PythonNetworkStreamModule.cpp netSendItemUseToItemPacket
+static func SendItemUseToItemPacket(a: int, b: int, c: Variant = null, d: Variant = null) -> void:
+	if c == null:
+		CPythonNetworkStream.Instance().SendItemUseToItemPacket(_ItemPos(a), _ItemPos(b))
+	else:
+		CPythonNetworkStream.Instance().SendItemUseToItemPacket(_ItemPos(a, b), _ItemPos(c, d))
+
+
+# PythonNetworkStreamModule.cpp netEnvanterpaketi
+static func Envanter_genislet() -> void:
+	CPythonNetworkStream.Instance().Envanter_paketi()
+
+
+# PythonNetworkStreamModule.cpp netSendItemDropPacket
+static func SendItemDropPacket(a: int, b: Variant = null) -> void:
+	CPythonNetworkStream.Instance().SendItemDropPacket(_ItemPos(a, b), 0)
+
+
+# PythonNetworkStreamModule.cpp netSendItemDropPacketNew
+static func SendItemDropPacketNew(a: int, b: int, c: Variant = null) -> void:
+	if c == null:
+		CPythonNetworkStream.Instance().SendItemDropPacketNew(_ItemPos(a), 0, b)
+	else:
+		CPythonNetworkStream.Instance().SendItemDropPacketNew(_ItemPos(a, b), 0, int(c))
+
+
+# PythonNetworkStreamModule.cpp netSendClosePrivateShopPacket
+static func SendClosePrivateShopPacket() -> void:
+	CPythonNetworkStream.Instance().SendClosePrivateShopPacket()
+
+
+# PythonNetworkStreamModule.cpp netSendClosePrivateShopPanelPacket
+static func SendClosePrivateShopPanelPacket() -> void:
+	CPythonNetworkStream.Instance().SendClosePrivateShopPanelPacket()
+
+
+# PythonNetworkStreamModule.cpp netSendOpenPrivateShopPanelPacket
+static func SendOpenPrivateShopPanelPacket() -> void:
+	CPythonNetworkStream.Instance().SendOpenPrivateShopPanelPacket()
+
+
+# PythonNetworkStreamModule.cpp netSendPrivateShopStartPacket
+static func SendPrivateShopStartPacket(dwVID: int) -> void:
+	CPythonNetworkStream.Instance().SendPrivateShopStartPacket(dwVID)
+
+
+# PythonNetworkStreamModule.cpp netSendPrivateShopEndPacket
+static func SendPrivateShopEndPacket() -> void:
+	CPythonNetworkStream.Instance().SendPrivateShopEndPacket()
+
+
+# PythonNetworkStreamModule.cpp netSendPrivateShopBuyPacket
+static func SendPrivateShopBuyPacket(wPos: int) -> void:
+	CPythonNetworkStream.Instance().SendPrivateShopBuyPacket(wPos)
+
+
+# PythonNetworkStreamModule.cpp netSendWithdrawPrivateShopPacket
+static func SendWithdrawPrivateShopPacket() -> void:
+	CPythonNetworkStream.Instance().SendWithdrawPrivateShopPacket()
+
+
+# PythonNetworkStreamModule.cpp netSendModifyPrivateShopPacket
+static func SendModifyPrivateShopPacket() -> void:
+	CPythonNetworkStream.Instance().SendModifyPrivateShopPacket()
+
+
+# PythonNetworkStreamModule.cpp netSendItemMovePrivateShopPacket
+static func SendItemMovePrivateShopPacket(wPos: int, wChangePos: int) -> void:
+	CPythonNetworkStream.Instance().SendItemMovePrivateShopPacket(wPos, wChangePos)
+
+
+# PythonNetworkStreamModule.cpp netSendItemPriceChangePrivateShopPacket
+static func SendItemPriceChangePrivateShopPacket(wPos: int, llGold: int, dwCheque: int = 0) -> void:
+	CPythonNetworkStream.Instance().SendItemPriceChangePrivateShopPacket(wPos, llGold, dwCheque)
+
+
+# PythonNetworkStreamModule.cpp netSendItemCheckinPrivateShopPacket
+static func SendItemCheckinPrivateShopPacket(wSrcPos: int, wSrcWindow: int, llGold: int, dwCheque: int = 0, iDstPos: int = -1) -> void:
+	CPythonNetworkStream.Instance().SendItemCheckinPrivateShopPacket(wSrcPos, wSrcWindow, llGold, dwCheque, iDstPos)
+
+
+# PythonNetworkStreamModule.cpp netSendItemCheckoutPrivateShopPacket
+static func SendItemCheckoutPrivateShopPacket(wSrcPos: int, iDstPos: int = -1) -> void:
+	CPythonNetworkStream.Instance().SendItemCheckoutPrivateShopPacket(wSrcPos, iDstPos)
+
+
+# PythonNetworkStreamModule.cpp netSendTitleChangePrivateShopPacket
+static func SendTitleChangePrivateShopPacket(szTitle: String) -> void:
+	CPythonNetworkStream.Instance().SendTitleChangePrivateShopPacket(szTitle)
+
+
+# PythonNetworkStreamModule.cpp netSendPrivateShopWarpRequest
+static func SendPrivateShopWarpRequest() -> void:
+	CPythonNetworkStream.Instance().SendPrivateShopWarpRequest()
+
+
+# PythonNetworkStreamModule.cpp netSendPrivateShopSlotUnlockRequest
+static func SendPrivateShopSlotUnlockRequest(wSrcPos: int) -> void:
+	CPythonNetworkStream.Instance().SendPrivateShopSlotUnlockRequest(wSrcPos)
+
+
+# PythonNetworkStreamModule.cpp netSendClosePrivateShopSearchPacket
+static func SendClosePrivateShopSearchPacket() -> void:
+	CPythonNetworkStream.Instance().SendClosePrivateShopSearchPacket()
+
+
+# PythonNetworkStreamModule.cpp netSendPrivateShopSearchPacket
+static func SendPrivateShopSearchPacket(filterDict: Dictionary) -> void:
+	CPythonNetworkStream.Instance().SendPrivateShopSearchPacket(filterDict)
+
+
+# PythonNetworkStreamModule.cpp netSendPrivateShopSearchBuyPacket
+static func SendPrivateShopSearchBuyPacket(selectedItem: Dictionary) -> void:
+	CPythonNetworkStream.Instance().SendPrivateShopSearchBuyPacket(selectedItem)
+
+
+# PythonNetworkStreamModule.cpp netSendPrivateShopMarketItemPriceDataReq
+static func SendPrivateShopMarketItemPriceDataReq() -> void:
+	CPythonNetworkStream.Instance().SendPrivateShopMarketItemPriceDataReqPacket()
+
+
+# PythonNetworkStreamModule.cpp netSendPrivateShopMarketItemPriceReq
+static func SendPrivateShopMarketItemPriceReq(dwVnum: int) -> void:
+	CPythonNetworkStream.Instance().SendPrivateShopMarketItemPriceReqPacket(dwVnum)
+
+
+# PythonNetworkStreamModule.cpp netSendItemDestroyPacket
+static func SendItemDestroyPacket(a: int, b: Variant = null) -> void:
+	CPythonNetworkStream.Instance().SendItemDestroyPacket(_ItemPos(a, b))
+
+
+# PythonNetworkStreamModule.cpp netSendElkDropPacket
+static func SendElkDropPacket(elk: int) -> void:
+	CPythonNetworkStream.Instance().SendItemDropPacket({"window_type": 0, "cell": 0}, elk)
+
+
+# PythonNetworkStreamModule.cpp netSendGoldDropPacketNew
+static func SendGoldDropPacketNew(elk: int) -> void:
+	CPythonNetworkStream.Instance().SendItemDropPacketNew({"window_type": 0, "cell": 0}, elk, 0)
+
+
+# PythonNetworkStreamModule.cpp netSendItemMovePacket
+static func SendItemMovePacket(a: int, b: int, c: int, d: Variant = null, e: Variant = null) -> void:
+	if d == null:
+		CPythonNetworkStream.Instance().SendItemMovePacket(_ItemPos(a), _ItemPos(b), c)
+	else:
+		CPythonNetworkStream.Instance().SendItemMovePacket(_ItemPos(a, b), _ItemPos(c, d), int(e))
+
+
+# PythonNetworkStreamModule.cpp netSendItemPickUpPacket
+static func SendItemPickUpPacket(vid: int) -> void:
+	CPythonNetworkStream.Instance().SendItemPickUpPacket(vid)
+
+
+# PythonNetworkStreamModule.cpp netSendGiveItemPacket
+static func SendGiveItemPacket(dwTargetVID: int, a: int, b: int, c: Variant = null) -> void:
+	if c == null:
+		CPythonNetworkStream.Instance().SendGiveItemPacket(dwTargetVID, _ItemPos(a), b)
+	else:
+		CPythonNetworkStream.Instance().SendGiveItemPacket(dwTargetVID, _ItemPos(a, b), int(c))
+
+
+# PythonNetworkStreamModule.cpp netSendChatPacket
+static func SendChatPacket(szLine: String, iType: int = 0) -> void:
+	CPythonNetworkStream.Instance().SendChatPacket(szLine, iType)
+
+
+# PythonNetworkStreamModule.cpp netSendEmoticon
+static func SendEmoticon(eEmoticon: int) -> void:
+	CPythonNetworkStream.Instance().SendChatPacket("(emoticon_%d)" % eEmoticon, 0)
+
+
+# PythonNetworkStreamModule.cpp netSendWhisperPacket
+static func SendWhisperPacket(szName: String, szLine: String) -> void:
+	CPythonNetworkStream.Instance().SendWhisperPacket(szName, szLine)
+
+
+# PythonNetworkStreamModule.cpp netSendCharacterPositionPacket
+static func SendCharacterPositionPacket(iPosition: int) -> void:
+	CPythonNetworkStream.Instance().SendCharacterPositionPacket(iPosition)
+
+
+# PythonNetworkStreamModule.cpp netSendShopEndPacket
+static func SendShopEndPacket() -> void:
+	CPythonNetworkStream.Instance().SendShopEndPacket()
+
+
+# PythonNetworkStreamModule.cpp netSendShopBuyPacket
+static func SendShopBuyPacket(iCount: int) -> void:
+	CPythonNetworkStream.Instance().SendShopBuyPacket(iCount)
+
+
+# PythonNetworkStreamModule.cpp netSendShopSellPacket
+static func SendShopSellPacket(iSlotNumber: int) -> void:
+	CPythonNetworkStream.Instance().SendShopSellPacket(iSlotNumber)
+
+
+# PythonNetworkStreamModule.cpp netSendShopSellPacketNew
+static func SendShopSellPacketNew(iSlotNumber: int, iCount: int) -> void:
+	CPythonNetworkStream.Instance().SendShopSellPacketNew(iSlotNumber, iCount)
+
+
+# PythonNetworkStreamModule.cpp netSendExchangeStartPacket
+static func SendExchangeStartPacket(vid: int) -> void:
+	CPythonNetworkStream.Instance().SendExchangeStartPacket(vid)
+
+
+# PythonNetworkStreamModule.cpp netSendExchangeItemAddPacket
+static func SendExchangeItemAddPacket(bWindowType: int, wSlotIndex: int, iDisplaySlotIndex: int) -> void:
+	CPythonNetworkStream.Instance().SendExchangeItemAddPacket(_ItemPos(bWindowType, wSlotIndex), iDisplaySlotIndex)
+
+
+# PythonNetworkStreamModule.cpp netSendExchangeItemDelPacket
+static func SendExchangeItemDelPacket(pos: int) -> void:
+	CPythonNetworkStream.Instance().SendExchangeItemDelPacket(pos)
+
+
+# PythonNetworkStreamModule.cpp netSendExchangeElkAddPacket
+static func SendExchangeElkAddPacket(elk: int) -> void:
+	CPythonNetworkStream.Instance().SendExchangeElkAddPacket(elk)
+
+
+# PythonNetworkStreamModule.cpp netSendExchangeAcceptPacket
+static func SendExchangeAcceptPacket() -> void:
+	CPythonNetworkStream.Instance().SendExchangeAcceptPacket()
+
+
+# PythonNetworkStreamModule.cpp netSendExchangeExitPacket
+static func SendExchangeExitPacket() -> void:
+	CPythonNetworkStream.Instance().SendExchangeExitPacket()
+
+
+# PythonNetworkStreamModule.cpp netOnClickPacket
+static func SendOnClickPacket(vid: int) -> void:
+	CPythonNetworkStream.Instance().SendOnClickPacket(vid)
+
+
+# PythonNetworkStreamModule.cpp netRegisterEmoticonString
+static func RegisterEmoticonString(pcEmoticonString: String) -> void:
+	CPythonNetworkStream.Instance().RegisterEmoticonString(pcEmoticonString)
+
+
+# PythonNetworkStreamModule.cpp netSendMessengerAddByVIDPacket
+static func SendMessengerAddByVIDPacket(vid: int) -> void:
+	CPythonNetworkStream.Instance().SendMessengerAddByVIDPacket(vid)
+
+
+# PythonNetworkStreamModule.cpp netSendMessengerAddByNamePacket
+static func SendMessengerAddByNamePacket(szName: String) -> void:
+	CPythonNetworkStream.Instance().SendMessengerAddByNamePacket(szName)
+
+
+# PythonNetworkStreamModule.cpp netSendMessengerRemovePacket
+static func SendMessengerRemovePacket(szKey: String, szName: String) -> void:
+	CPythonNetworkStream.Instance().SendMessengerRemovePacket(szKey, szName)
+
+
+# PythonNetworkStreamModule.cpp netSendPartyInvitePacket
+static func SendPartyInvitePacket(vid: int) -> void:
+	CPythonNetworkStream.Instance().SendPartyInvitePacket(vid)
+
+
+# PythonNetworkStreamModule.cpp netSendPartyInviteAnswerPacket
+static func SendPartyInviteAnswerPacket(vid: int, answer: int) -> void:
+	CPythonNetworkStream.Instance().SendPartyInviteAnswerPacket(vid, answer)
+
+
+# PythonNetworkStreamModule.cpp netSendPartyExitPacket
+static func SendPartyExitPacket(pid: int) -> void:
+	CPythonNetworkStream.Instance().SendPartyRemovePacket(pid)
+
+
+# PythonNetworkStreamModule.cpp netSendPartyRemovePacketPID
+static func SendPartyRemovePacket(pid: int) -> void:
+	CPythonNetworkStream.Instance().SendPartyRemovePacket(pid)
+
+
+# PythonNetworkStreamModule.cpp netSendPartyRemovePacketPID
+static func SendPartyRemovePacketPID(pid: int) -> void:
+	CPythonNetworkStream.Instance().SendPartyRemovePacket(pid)
+
+
+# PythonNetworkStreamModule.cpp netSendPartyRemovePacketVID
+static func SendPartyRemovePacketVID(vid: int) -> void:
+	var outPID := [0]
+	if bool(CPythonNetworkStream._CallInstance("CPythonPlayer", "PartyMemberVIDToPID", [vid, outPID], false)):
+		CPythonNetworkStream.Instance().SendPartyRemovePacket(int(outPID[0]))
+
+
+# PythonNetworkStreamModule.cpp netSendPartySetStatePacket
+static func SendPartySetStatePacket(pid: int, state: int, flag: int) -> void:
+	CPythonNetworkStream.Instance().SendPartySetStatePacket(pid, state, flag)
+
+
+# PythonNetworkStreamModule.cpp netSendPartyUseSkillPacket
+static func SendPartyUseSkillPacket(skillIndex: int, vid: int) -> void:
+	CPythonNetworkStream.Instance().SendPartyUseSkillPacket(skillIndex, vid)
+
+
+# PythonNetworkStreamModule.cpp netSendPartyParameterPacket
+static func SendPartyParameterPacket(mode: int) -> void:
+	CPythonNetworkStream.Instance().SendPartyParameterPacket(mode)
+
+
+# PythonNetworkStreamModule.cpp netSendSafeboxSaveMoneyPacket
+static func SendSafeboxSaveMoneyPacket(money: int) -> void:
+	CPythonNetworkStream.Instance().SendSafeBoxMoneyPacket(0, money)
+
+
+# PythonNetworkStreamModule.cpp netSendSafeboxWithdrawMoneyPacket
+static func SendSafeboxWithdrawMoneyPacket(money: int) -> void:
+	CPythonNetworkStream.Instance().SendSafeBoxMoneyPacket(1, money)
+
+
+# PythonNetworkStreamModule.cpp netSendSafeboxCheckinPacket
+static func SendSafeboxCheckinPacket(a: int, b: int, c: Variant = null) -> void:
+	if c == null:
+		CPythonNetworkStream.Instance().SendSafeBoxCheckinPacket(_ItemPos(a), b)
+	else:
+		CPythonNetworkStream.Instance().SendSafeBoxCheckinPacket(_ItemPos(a, b), int(c))
+
+
+# PythonNetworkStreamModule.cpp netSendSafeboxCheckoutPacket
+static func SendSafeboxCheckoutPacket(safePos: int, a: int, b: Variant = null) -> void:
+	CPythonNetworkStream.Instance().SendSafeBoxCheckoutPacket(safePos, _ItemPos(a, b))
+
+
+# PythonNetworkStreamModule.cpp netSendSafeboxItemMovePacket
+static func SendSafeboxItemMovePacket(srcPos: int, dstPos: int, count: int) -> void:
+	CPythonNetworkStream.Instance().SendSafeBoxItemMovePacket(srcPos, dstPos, count)
+
+
+# PythonNetworkStreamModule.cpp netSendMallCheckoutPacket
+static func SendMallCheckoutPacket(mallPos: int, a: int, b: Variant = null) -> void:
+	CPythonNetworkStream.Instance().SendMallCheckoutPacket(mallPos, _ItemPos(a, b))
+
+
+# PythonNetworkStreamModule.cpp netSendAnswerMakeGuildPacket
+static func SendAnswerMakeGuildPacket(szName: String) -> void:
+	CPythonNetworkStream.Instance().SendAnswerMakeGuildPacket(szName)
+
+
+# PythonNetworkStreamModule.cpp netSendQuestInputStringPacket
+static func SendQuestInputStringPacket(szString: String) -> void:
+	CPythonNetworkStream.Instance().SendQuestInputStringPacket(szString)
+
+
+# PythonNetworkStreamModule.cpp netSendQuestConfirmPacket
+static func SendQuestConfirmPacket(byAnswer: int, dwPID: int) -> void:
+	CPythonNetworkStream.Instance().SendQuestConfirmPacket(byAnswer, dwPID)
+
+
+# PythonNetworkStreamModule.cpp netSendGuildAddMemberPacket
+static func SendGuildAddMemberPacket(dwVID: int) -> void:
+	CPythonNetworkStream.Instance().SendGuildAddMemberPacket(dwVID)
+
+
+# PythonNetworkStreamModule.cpp netSendGuildRemoveMemberPacket
+static func SendGuildRemoveMemberPacket(dwPID: int) -> void:
+	CPythonNetworkStream.Instance().SendGuildRemoveMemberPacket(dwPID)
+
+
+# PythonNetworkStreamModule.cpp netSendGuildChangeGradeNamePacket
+static func SendGuildChangeGradeNamePacket(byGradeNumber: int, szName: String) -> void:
+	CPythonNetworkStream.Instance().SendGuildChangeGradeNamePacket(byGradeNumber, szName)
+
+
+# PythonNetworkStreamModule.cpp netSendGuildChangeGradeAuthorityPacket
+static func SendGuildChangeGradeAuthorityPacket(byGradeNumber: int, byAuthority: int) -> void:
+	CPythonNetworkStream.Instance().SendGuildChangeGradeAuthorityPacket(byGradeNumber, byAuthority)
+
+
+# PythonNetworkStreamModule.cpp netSendGuildOfferPacket
+static func SendGuildOfferPacket(dwExperience: int) -> void:
+	CPythonNetworkStream.Instance().SendGuildOfferPacket(dwExperience)
+
+
+# PythonNetworkStreamModule.cpp netSnedGuildPostCommentPacket
+static func SendGuildPostCommentPacket(szMessage: String) -> void:
+	CPythonNetworkStream.Instance().SendGuildPostCommentPacket(szMessage)
+
+
+# PythonNetworkStreamModule.cpp netSnedGuildDeleteCommentPacket
+static func SendGuildDeleteCommentPacket(dwIndex: int) -> void:
+	CPythonNetworkStream.Instance().SendGuildDeleteCommentPacket(dwIndex)
+
+
+# PythonNetworkStreamModule.cpp netSendGuildRefreshCommentsPacket
+static func SendGuildRefreshCommentsPacket(dwHighestIndex: int) -> void:
+	CPythonNetworkStream.Instance().SendGuildRefreshCommentsPacket(dwHighestIndex)
+
+
+# PythonNetworkStreamModule.cpp netSendGuildChangeMemberGradePacket
+static func SendGuildChangeMemberGradePacket(dwPID: int, byGrade: int) -> void:
+	CPythonNetworkStream.Instance().SendGuildChangeMemberGradePacket(dwPID, byGrade)
+
+
+# PythonNetworkStreamModule.cpp netSendGuildUseSkillPacket
+static func SendGuildUseSkillPacket(dwSkillID: int, dwTargetVID: int) -> void:
+	CPythonNetworkStream.Instance().SendGuildUseSkillPacket(dwSkillID, dwTargetVID)
+
+
+# PythonNetworkStreamModule.cpp netSendGuildChangeMemberGeneralPacket
+static func SendGuildChangeMemberGeneralPacket(dwPID: int, byFlag: int) -> void:
+	CPythonNetworkStream.Instance().SendGuildChangeMemberGeneralPacket(dwPID, byFlag)
+
+
+# PythonNetworkStreamModule.cpp netSendGuildInviteAnswerPacket
+static func SendGuildInviteAnswerPacket(dwGuildID: int, byAnswer: int) -> void:
+	CPythonNetworkStream.Instance().SendGuildInviteAnswerPacket(dwGuildID, byAnswer)
+
+
+# PythonNetworkStreamModule.cpp netSendGuildChargeGSPPacket
+static func SendGuildChargeGSPPacket(dwMoney: int) -> void:
+	CPythonNetworkStream.Instance().SendGuildChargeGSPPacket(dwMoney)
+
+
+# PythonNetworkStreamModule.cpp netSendGuildDepositMoneyPacket
+static func SendGuildDepositMoneyPacket(dwMoney: int) -> void:
+	CPythonNetworkStream.Instance().SendGuildDepositMoneyPacket(dwMoney)
+
+
+# PythonNetworkStreamModule.cpp netSendGuildWithdrawMoneyPacket
+static func SendGuildWithdrawMoneyPacket(dwMoney: int) -> void:
+	CPythonNetworkStream.Instance().SendGuildWithdrawMoneyPacket(dwMoney)
+
+
+# PythonNetworkStreamModule.cpp:1678 netSendRequestRefineInfoPacket: unused in Reference client.
+static func SendRequestRefineInfoPacket(_iSlotIndex: int) -> void:
+	return
+
+
+# PythonNetworkStreamModule.cpp netSendRefinePacket
+static func SendRefinePacket(iSlotIndex: int, iType: int) -> void:
+	CPythonNetworkStream.Instance().SendRefinePacket(iSlotIndex, iType)
+
+
+# PythonNetworkStreamModule.cpp netSendSelectItemPacket
+static func SendSelectItemPacket(iItemPos: int) -> void:
+	CPythonNetworkStream.Instance().SendSelectItemPacket(iItemPos)
+
+
+# PythonNetworkStreamModule.cpp netSetEmpireLanguageMode
+static func SetEmpireLanguageMode(iMode: int) -> void:
+	CPythonNetworkStream.gs_bEmpireLanuageEnable = iMode != 0
+
+
+# PythonNetworkStreamModule.cpp netSetSkillGroupFake
+static func SetSkillGroupFake(iIndex: int) -> void:
+	CPythonNetworkStream.Instance().__TEST_SetSkillGroupFake(iIndex)
+
+
+# PythonNetworkStreamModule.cpp:1745 netSendGuildSymbol
+static func SendGuildSymbol(szIP: String, iPort: int, szFileName: String, iGuildID: int) -> void:
+	var uiError := [0]
+	CPythonNetworkStream._CallInstance("CGuildMarkUploader", "ConnectToSendSymbol",
+		[[szIP, iPort], 0, 0, iGuildID, szFileName, uiError])
+
+
+# PythonNetworkStreamModule.cpp:1774 netDisconnectUploader
+static func DisconnectUploader() -> void:
+	CPythonNetworkStream._CallInstance("CGuildMarkUploader", "Disconnect")
+
+
+# PythonNetworkStreamModule.cpp:1781 netRecvGuildSymbol
+static func RecvGuildSymbol(szIP: String, iPort: int, iGuildID: int) -> void:
+	CPythonNetworkStream._CallInstance("CGuildMarkDownloader", "ConnectToRecvSymbol",
+		[[szIP, iPort], 0, 0, [iGuildID]])
+
+
+# PythonNetworkStreamModule.cpp netRegisterErrorLog
+static func RegisterErrorLog(szLog: String) -> void:
+	push_error(szLog)
+
+
+# PythonNetworkStreamModule.cpp netSendGayaCraft
+static func GayaCraft(pos: int) -> void:
+	CPythonNetworkStream.Instance().SendGayaCraft(pos)
+
+
+# PythonNetworkStreamModule.cpp netSendGayaMarket
+static func GayaMarket(pos: int) -> void:
+	CPythonNetworkStream.Instance().SendGayaMarket(pos)
+
+
+# PythonNetworkStreamModule.cpp netSendGayaRefresh
+static func GayaRefresh() -> void:
+	CPythonNetworkStream.Instance().SendGayaRefresh()
+
+
+# PythonNetworkStreamModule.cpp netSendFishBoxUse
+static func SendUseFishBox(bWindow: int, wCell: int) -> void:
+	CPythonNetworkStream.Instance().SendFishBoxUse(bWindow, wCell)
+
+
+# PythonNetworkStreamModule.cpp netSendFishShapeAdd
+static func SendAddFishBox(bPos: int) -> void:
+	CPythonNetworkStream.Instance().SendFishShapeAdd(bPos)
+
+
+# PythonNetworkStreamModule.cpp netSendRefineElementPacket
+static func SendRefineElementPacket(bArg: int) -> void:
+	CPythonNetworkStream.Instance().SendRefineElementPacket(bArg)
+
+
+# PythonNetworkStreamModule.cpp netSendDailyGift
+static func SendDailyGift(bAction: int, bSlotIndex: int) -> void:
+	CPythonNetworkStream.Instance().SendDailyGift(bAction, bSlotIndex)

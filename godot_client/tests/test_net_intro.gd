@@ -273,7 +273,7 @@ func _golden_fields(name: String, codec_part: String = "") -> Dictionary:
 func _test_golden_records() -> void:
 	var records := _load_golden()
 	_golden = {"records": records}
-	_check(records.size() == 33, "the golden file holds 33 records (%d)" % records.size())
+	_check(records.size() == 58, "the golden file holds 58 records (%d)" % records.size())
 	var login3_client := Packet.SizeOf("TPacketCGLogin3")
 	for r: Dictionary in records:
 		var name: String = r["name"]
@@ -523,16 +523,14 @@ func _test_handlers(quit_codes: Array) -> void:
 	_check(main.calls.has("SetGamePhase") and _sent(s) == _golden_bytes("TPacketCGEnterFrontGame"),
 		"OnProcess after StartGame calls SetGamePhase, which sends the enter")
 
-	# PHASE(GAME) enters the game phase; the game port is missing, so a game record is consumed
-	# at its header-table size and the call is listed.
+	# PHASE(GAME) enters the game phase; the game-phase handler consumes TPacketGCGold whole.
 	_feed(s, PackedByteArray([Packet.HEADER_GC_PHASE, Packet.PHASE_GAME]))
 	s.LoadingPhase()
 	_check(s.m_strPhase == "Game" and s.m_isRefreshStatus, "PHASE(GAME) enters the game phase")
 	_feed(s, _golden_bytes("TPacketGCGold"))
 	s.OnProcess()
-	_check(s.GetRecvBufferSize() == 0 and CPythonNetworkStream.s_kMissingCalls.has("CPythonNetworkStream::GamePhase"),
-		"a game record is consumed whole while GamePhase is not ported")
-
+	_check(s.GetRecvBufferSize() == 0 and s.m_strPhase == "Game",
+		"GamePhase consumes a game record whole")
 	# The offline phase reads a PHASE record and nothing else.
 	net.SetOfflinePhase()
 	_check(s.m_strPhase == "OffLine", "SetOfflinePhase")
