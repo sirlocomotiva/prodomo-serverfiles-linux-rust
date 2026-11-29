@@ -1430,7 +1430,7 @@ impl GameState {
         let mini = self.ship.of(leader).and_then(|run| run.minis[slot]);
         if let Some(vid) = mini {
             let held = self.npc_affect_words(vid);
-            let laser_word = 1_u32 << ((51 - 1) % 32);
+            let laser_word = 1_u32 << ((crate::loading_phase::AFF_DEFENSE_WAVE_LASER - 1) % 32);
             if held[1] & laser_word == 0 && chance > 0 && self.ship_roll(1000) <= chance {
                 self.add_npc_affect(
                     vid,
@@ -1438,7 +1438,7 @@ impl GameState {
                         kind: 701,
                         apply_on: 18,
                         value: 100,
-                        flag: 51,
+                        flag: crate::loading_phase::AFF_DEFENSE_WAVE_LASER,
                         remaining: crate::loading_phase::INFINITE_AFFECT_DURATION,
                         sp_cost: 0,
                     },
@@ -1498,7 +1498,7 @@ impl GameState {
                     continue;
                 };
                 let held = self.npc_affect_words(mini);
-                let laser_word = 1_u32 << ((51 - 1) % 32);
+                let laser_word = 1_u32 << ((crate::loading_phase::AFF_DEFENSE_WAVE_LASER - 1) % 32);
                 if held[1] & laser_word == 0 {
                     continue;
                 }

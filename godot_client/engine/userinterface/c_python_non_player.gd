@@ -89,13 +89,21 @@ func GetTable(dwVnum: int) -> Dictionary:
 	return {}
 
 
-# PythonNonPlayer.cpp:81 CPythonNonPlayer::GetName
-func GetName(dwVnum: int) -> String:
+# PythonNonPlayer.cpp:81 CPythonNonPlayer::GetName (both 1-arg String and 2-arg out-array bool forms)
+func GetName(dwVnum: int, outName: Variant = null) -> Variant:
 	var p := GetTable(dwVnum)
+	if outName is Array:
+		if p.is_empty():
+			return false
+		var arr := outName as Array
+		if arr.is_empty():
+			arr.append(str(p.get("locale_name", "")))
+		else:
+			arr[0] = str(p.get("locale_name", ""))
+		return true
 	if p.is_empty():
 		return ""
 	return str(p.get("locale_name", ""))
-
 
 # PythonNonPlayer.cpp:93 CPythonNonPlayer::GetInstanceType
 func GetInstanceType(dwVnum: int) -> int:

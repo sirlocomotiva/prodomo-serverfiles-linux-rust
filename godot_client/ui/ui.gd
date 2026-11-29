@@ -102,27 +102,39 @@ static func _static_init() -> void:
 	DARK_COLOR = grp.GenerateColor(0.2, 0.2, 0.2, 1.0)
 	# ui.py:21
 	BRIGHT_COLOR = grp.GenerateColor(0.7, 0.7, 0.7, 1.0)
-	# ui.py:23
-	if localeInfo.IsCANADA():
+	# ui.py:23-24 (SELECT_COLOR is unconditionally overwritten on line 24; avoid triggering localeInfo before VFS._ready)
+	var _init_tree := Engine.get_main_loop() as SceneTree
+	var _init_vfs: Node = _init_tree.root.get_node_or_null("VFS") if (_init_tree != null and _init_tree.root != null) else null
+	if _init_vfs != null and bool(_init_vfs.get("is_ready")) and localeInfo.IsCANADA():
 		SELECT_COLOR = grp.GenerateColor(0.9, 0.03, 0.01, 0.4)
 	else:
 		SELECT_COLOR = grp.GenerateColor(0.0, 0.0, 0.5, 0.3)
 	# ui.py:24
 	SELECT_COLOR = grp.GenerateColor(0.9, 0.03, 0.01, 0.4)
-	# ui.py:28
 	WHITE_COLOR = grp.GenerateColor(1.0, 1.0, 1.0, 0.5)
 	# ui.py:29
 	HALF_WHITE_COLOR = grp.GenerateColor(1.0, 1.0, 1.0, 0.2)
-	# ui.py:30 — wait until VFS is mounted before loading locale_game.txt
-	var _tree := Engine.get_main_loop() as SceneTree
-	if _tree != null and _tree.root != null and _tree.root.get_node_or_null("VFS") != null:
-		var def_font = localeInfo.Get("UI_DEF_FONT")
-		if def_font is String and not def_font.is_empty():
-			app.SetDefaultFontName(def_font)
+	# ui.py:30
+	ApplyDefaultFont()
 	createToolTipWindowDict = {}
 	# ui.py:9927
 	RegisterToolTipWindow("TEXT", TextLine_)
 
+
+static var _default_font_applied: bool = false
+
+
+## Applies ui.py:30 default font once VFS is mounted (handles scripts loaded before autoloads).
+static func ApplyDefaultFont() -> void:
+	if _default_font_applied:
+		return
+	var _tree := Engine.get_main_loop() as SceneTree
+	var _vfs: Node = _tree.root.get_node_or_null("VFS") if (_tree != null and _tree.root != null) else null
+	if _vfs != null and bool(_vfs.get("is_ready")):
+		var def_font: Variant = localeInfo.Get("UI_DEF_FONT")
+		if def_font is String and not (def_font as String).is_empty():
+			app.SetDefaultFontName(def_font)
+			_default_font_applied = true
 
 # ui.py:32 RegisterCandidateWindowClass
 static func RegisterCandidateWindowClass(codePage, candidateWindowClass):
@@ -349,6 +361,7 @@ static func GenerateColor(r, g, b):
 
 # ui.py:9713 EnablePaste
 static func EnablePaste(flag):
+	ApplyDefaultFont()
 	ime.EnablePaste(flag)
 
 

@@ -622,7 +622,7 @@ impl GameState {
     /// `ACMD(do_invisibility)` (`G/cmd_gm.cpp:2253-2264`): with the
     /// invisibility flag the 203 rows go (each uncomputed through
     /// `RemoveAffect`, its remove packet sent, the flags updated last), else
-    /// `AddAffect(203, POINT_NONE, 0, flag 3, INFINITE, 0, true)` lands.
+    /// `AddAffect(203, POINT_NONE, 0, AFF_INVISIBILITY=2, INFINITE, 0, true)` lands.
     pub(super) fn toggle_invisible(&mut self, vid: Vid) {
         let flags_before = self.affect_flags_of(vid);
         if flags_before[0] & (1 << (AFF_INVISIBILITY - 1)) == 0 {
@@ -1877,8 +1877,9 @@ mod tests {
         );
     }
 
-    /// `/invisible` on adds 203 with flag 3 and the infinite duration, then
-    /// off takes it back: the add and the remove each ride with the update.
+    /// `/invisible` on adds 203 with `AFF_INVISIBILITY` (flag 2, wire bit 1 = 0x2) and
+    /// the infinite duration, then off takes it back: the add and the remove each ride
+    /// with the update.
     #[test]
     fn the_invisible_line_adds_and_removes_the_203_with_the_flag_following() {
         use crate::loading_phase::{
@@ -1908,7 +1909,7 @@ mod tests {
                 .any(|record| record.first() == Some(&HEADER_GC_CHARACTER_UPDATE.value())),
             "the update rides: {heard:02x?}"
         );
-        assert_eq!(world.affect_flags_of(vid), [0x4, 0]);
+        assert_eq!(world.affect_flags_of(vid), [0x2, 0]);
         world.toggle_invisible(vid);
         let heard: Vec<Vec<u8>> = std::iter::from_fn(|| inbox.try_recv().ok()).collect();
         assert!(

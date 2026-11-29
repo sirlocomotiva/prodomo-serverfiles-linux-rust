@@ -109,11 +109,11 @@ const REVIVE_DEAD_SECONDS: u32 = 3;
 /// `pub(super)` for the guard's search, which skips it too.
 pub(super) const GOLD_RACE: u32 = 5001;
 
-/// `AFF_STUN` (`G/affect.h:216`) as a word-0 bit: flag 7 is bit 6.
-pub(super) const AFF_STUN_WORD: u32 = 1 << 6;
+/// `AFF_STUN` (`G/affect.h:216`) as a word-0 bit: flag 6 is bit 5.
+pub(super) const AFF_STUN_WORD: u32 = 1 << (AFF_STUN - 1);
 
-/// `AFF_POISON` (`G/affect.h:214`) as a word-0 bit: flag 5 is bit 4.
-const AFF_POISON_WORD: u32 = 1 << 4;
+/// `AFF_POISON` (`G/affect.h:214`) as a word-0 bit: flag 4 is bit 3.
+const AFF_POISON_WORD: u32 = 1 << (AFF_POISON - 1);
 
 /// `IsFakeHydra` (`G/ShipDefense.cpp:1914-1923`): `HYDRA_LEFT` and `HYDRA_RIGHT`, which
 /// `battle_is_attackable` refuses to every player.

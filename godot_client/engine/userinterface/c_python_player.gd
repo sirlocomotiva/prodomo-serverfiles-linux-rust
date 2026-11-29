@@ -142,13 +142,31 @@ var m_dwQuickPageIndex: int = 0
 # Party: pid -> {"dwPID", "strName", "byState", "byHPPercentage", "sAffects": [7 ints], "bLeader": bool}
 var m_PartyMemberMap: Dictionary = {}
 
+# Reserved action modes (PythonPlayer.h:EMode)
+const MODE_NONE := 0
+const MODE_CLICK_POSITION := 1
+const MODE_CLICK_ITEM := 2
+const MODE_CLICK_ACTOR := 3
+const MODE_USE_SKILL := 4
+const MODE_CLICK_PRIVATE_SHOP := 5
+
 # Target & combat input
+var m_eReservedMode: int = MODE_NONE
 var m_dwVIDReserved: int = 0
 var m_dwIIDReserved: int = 0
+var m_dwPSIDReserved: int = 0
+var m_kPPosReserved: Vector3 = Vector3.ZERO
+var m_fReservedDelayTime: float = 0.0
+var m_dwSkillSlotIndexReserved: int = 0
+var m_dwSkillRangeReserved: int = 0
+var m_fMovableGroundDistance: float = 150.0
+var m_isSmtMov: bool = false
+var m_isDirMov: bool = false
+var m_dwNextClickActorTime: int = 0
+var m_dwLastPickItemID: int = 0
 var m_dwTargetVID: int = 0
 var m_dwTargetEndTime: int = 0
 var m_isAttackKeyDown: bool = false
-# PVP / Duel / Revenge / CantFight VID sets (PythonPlayer.h)
 var m_ChallengeInstanceSet: Dictionary = {}
 var m_RevengeInstanceSet: Dictionary = {}
 var m_CantFightInstanceSet: Dictionary = {}
@@ -413,6 +431,15 @@ func GetStatus(dwType: int) -> int:
 	return int(m_adwStatus.get(dwType, 0))
 
 
+# PythonPlayer.h:SetGold / GetGold (ELK status slot, 64-bit gold)
+func SetGold(llGold: int) -> void:
+	SetStatus(player_constants.ELK, llGold)
+
+
+func GetGold() -> int:
+	return GetStatus(player_constants.ELK)
+
+
 # PythonPlayer.cpp:150
 func SetName(c_szName: String) -> void:
 	m_stName = c_szName
@@ -435,6 +462,12 @@ func IsMainCharacterIndex(dwIndex: int) -> bool:
 
 
 func GetMainCharacterPosition() -> Vector3:
+	var pkMain: Variant = NEW_GetMainActorPtr()
+	if pkMain != null and pkMain.has_method("NEW_GetPixelPosition"):
+		var p: Variant = pkMain.call("NEW_GetPixelPosition")
+		if p is Vector3:
+			m_v3MainPosition = p
+			return p
 	return m_v3MainPosition
 
 
@@ -463,7 +496,14 @@ func GetPlayTime() -> int:
 
 
 func GetGuildID() -> int:
-	return m_dwGuildID
+	if m_dwGuildID != 0:
+		return m_dwGuildID
+	var pkMain: Variant = NEW_GetMainActorPtr()
+	if pkMain != null and pkMain.has_method("GetGuildID"):
+		var gid: int = int(pkMain.call("GetGuildID"))
+		if gid != 0:
+			return gid
+	return CPythonGuild.Instance().GetGuildID()
 
 
 func SetGuildID(dwGuildID: int) -> void:
@@ -471,6 +511,11 @@ func SetGuildID(dwGuildID: int) -> void:
 
 
 func GetGuildName() -> String:
+	var gid: int = GetGuildID()
+	if gid != 0:
+		var gname: Variant = CPythonGuild.Instance().GetGuildName(gid)
+		if gname != null and not str(gname).is_empty():
+			return str(gname)
 	return m_strGuildName
 
 
@@ -481,10 +526,11 @@ func SetGuildName(szName: String) -> void:
 # --- Inventory & Items ----------------------------------------------------------------------
 
 func _GetWindowDict(window_type: int) -> Dictionary:
-	if not m_ItemSlots.has(window_type):
-		m_ItemSlots[window_type] = {}
-	return m_ItemSlots[window_type]
-
+	# PythonPlayer.cpp:250: case INVENTORY: case EQUIPMENT: share m_playerStatus.aItem[c_Inventory_Count].
+	var norm_w: int = GameType.INVENTORY if window_type == GameType.EQUIPMENT else window_type
+	if not m_ItemSlots.has(norm_w):
+		m_ItemSlots[norm_w] = {}
+	return m_ItemSlots[norm_w]
 
 # PythonPlayer.cpp:250 CPythonPlayer::SetItemData
 func SetItemData(Cell: Dictionary, rItemInst: Dictionary) -> void:
@@ -912,6 +958,18 @@ func ClearSkillDict() -> void:
 		m_aSkillInst[i] = _MakeEmptySkill()
 
 
+# PythonPlayerSkill.cpp:544 CPythonPlayer::NEW_ClearSkillData
+func NEW_ClearSkillData(bAll: bool = false) -> void:
+	for i in SKILL_SLOT_COUNT:
+		if bAll:
+			m_aSkillInst[i] = _MakeEmptySkill()
+		else:
+			m_aSkillInst[i]["iLevel"] = 0
+			m_aSkillInst[i]["iGrade"] = 0
+			m_aSkillInst[i]["fcurEfficientPercentage"] = 0.0
+			m_aSkillInst[i]["fnextEfficientPercentage"] = 0.0
+
+
 # PythonPlayerInputKeyboard.cpp:6 CPythonPlayer::SetAttackKeyState
 func SetAttackKeyState(isPress: bool) -> void:
 	if isPress:
@@ -953,15 +1011,20 @@ func NEW_SetSingleDirKeyState(eDirKey: int, isPress: bool) -> void:
 func NEW_SetMultiDirKeyState(isLeft: bool, isRight: bool, isUp: bool, isDown: bool) -> void:
 	if m_isOpenPrivateShop:
 		return
+	var wasMoving := m_isMoving
 	var isAny := isLeft or isRight or isUp or isDown
+	var pkInstMain: Variant = NEW_GetMainActorPtr()
 	if isAny:
 		var iUD := KEYBOARD_UD_UP if isUp else (KEYBOARD_UD_DOWN if isDown else KEYBOARD_UD_NONE)
 		var iLR := KEYBOARD_LR_LEFT if isLeft else (KEYBOARD_LR_RIGHT if isRight else KEYBOARD_LR_NONE)
 		m_fCurrentMoveDir = fposmod(360.0 + m_fCameraRotation + GetDegreeFromDirection(iUD, iLR), 360.0)
 		m_isMoving = true
+		if pkInstMain != null and pkInstMain.has_method("NEW_MoveToDirection"):
+			pkInstMain.call("NEW_MoveToDirection", m_fCurrentMoveDir)
 	else:
 		m_isMoving = false
-
+		if wasMoving and pkInstMain != null and pkInstMain.has_method("NEW_Stop"):
+			pkInstMain.call("NEW_Stop")
 
 # PythonPlayerInputKeyboard.cpp:91 CPythonPlayer::GetDegreeFromDirection
 func GetDegreeFromDirection(iUD: int, iLR: int) -> float:
@@ -1030,14 +1093,18 @@ func NEW_Attack() -> void:
 	var pkInstMain: Variant = NEW_GetMainActorPtr()
 	if pkInstMain == null:
 		return
+	if pkInstMain.get("m_isAttacking"):
+		return
 	var pkInstTarget: Variant = __GetAliveTargetInstancePtr()
 	if pkInstTarget != null and pkInstMain.has_method("IsAttackableInstance"):
 		if bool(pkInstMain.call("IsAttackableInstance", pkInstTarget)):
 			if pkInstMain.has_method("NEW_AttackToDestInstanceDirection"):
 				pkInstMain.call("NEW_AttackToDestInstanceDirection", pkInstTarget)
-	elif m_isDirKey and pkInstMain.has_method("NEW_Attack"):
+				return
+	if m_isDirKey and pkInstMain.has_method("NEW_Attack"):
 		pkInstMain.call("NEW_Attack", m_fCurrentMoveDir)
-
+	elif pkInstMain.has_method("NEW_Attack"):
+		pkInstMain.call("NEW_Attack")
 
 # PythonPlayer.cpp:1384 CPythonPlayer::ActEmotion
 func ActEmotion(_dwEmotionID: int) -> void:
@@ -1084,6 +1151,17 @@ func Update() -> void:
 			if now_sec - float(sk["fLastUsedTime"]) >= float(sk["fCoolTime"]):
 				sk["isCoolTime"] = false
 
+	# Reserved mouse/click walking & continuous input (PythonPlayerInputMouse.cpp:304)
+	NEW_RefreshMouseWalkingDirection()
+
+	# Continuous directional keyboard walking -> advance CInstanceBase & sync main position
+	if m_isMoving:
+		var pkMainMove: Variant = NEW_GetMainActorPtr()
+		if pkMainMove != null and pkMainMove.has_method("NEW_MoveToDirection"):
+			pkMainMove.call("NEW_MoveToDirection", m_fCurrentMoveDir)
+			if pkMainMove.has_method("NEW_GetPixelPosition"):
+				m_v3MainPosition = pkMainMove.call("NEW_GetPixelPosition")
+
 	# Auto-attack / attack key tracking
 	if m_isAttackKeyDown:
 		NEW_Attack()
@@ -1091,7 +1169,8 @@ func Update() -> void:
 		var target: Variant = __GetInstancePtr(m_dwAutoAttackTargetVID)
 		if target == null or (target.has_method("IsDead") and bool(target.call("IsDead"))):
 			m_dwAutoAttackTargetVID = 0
-
+		else:
+			NEW_Attack()
 
 # PythonPlayer.cpp:190 CPythonPlayer::Render
 func Render() -> void:
@@ -1277,9 +1356,18 @@ func GetTargetVID() -> int:
 	return m_dwTargetVID
 
 
+# PythonPlayerInput.cpp:266 CPythonPlayer::OpenCharacterMenu
 func OpenCharacterMenu(dwVictimActorID: int) -> void:
-	if m_ppyGameWindow != null and m_ppyGameWindow.has_method("OpenCharacterMenu"):
-		m_ppyGameWindow.call("OpenCharacterMenu", dwVictimActorID)
+	var pkInstMain: Variant = NEW_GetMainActorPtr()
+	if pkInstMain == null:
+		return
+	var pkInstTarget: Variant = CPythonCharacterManager.Instance().GetInstancePtr(dwVictimActorID)
+	if pkInstTarget == null:
+		return
+	if not bool(pkInstTarget.call("IsPC")) and not bool(pkInstTarget.call("IsBuilding")):
+		return
+	if m_ppyGameWindow != null and m_ppyGameWindow.has_method("SetPCTargetBoard"):
+		m_ppyGameWindow.call("SetPCTargetBoard", int(pkInstTarget.call("GetVirtualID")), str(pkInstTarget.call("GetNameString")))
 
 
 func SetGameWindow(ppyObject: Variant) -> void:
@@ -1290,11 +1378,372 @@ func RegisterEffect(dwEID: int, c_szEftFileName: String, isCache: bool = false) 
 	m_RegisteredEffects[dwEID] = {"file": c_szEftFileName, "cache": isCache}
 
 
+# PythonPlayer.cpp:63 CPythonPlayer::__GetPickedActorID
+func __GetPickedActorID() -> int:
+	return CPythonCharacterManager.Instance().OLD_GetPickedInstanceVID()
+
+
+# PythonPlayer.cpp:69 CPythonPlayer::__GetPickedItemID
+func __GetPickedItemID() -> int:
+	var res: Variant = CPythonItem.Instance().GetPickedItemID()
+	return int(res) if res != null else -1
+
+
+# PythonPlayer.cpp:75 CPythonPlayer::__GetPickedGroundPos
+func __GetPickedGroundPos() -> Dictionary:
+	var res: Dictionary = CPythonBackground.Instance().GetPickingPoint()
+	if bool(res.get("ok", false)):
+		var p: Vector3 = res.get("pos", Vector3.ZERO)
+		return {"ok": true, "pos": Vector3(p.x, -p.y, p.z)}
+	return {"ok": false, "pos": Vector3.ZERO}
+
+
+# PythonPlayerInput.cpp:215 CPythonPlayer::__ChangeTargetToPickedInstance
+func __ChangeTargetToPickedInstance() -> bool:
+	var dwVID: int = __GetPickedActorID()
+	if dwVID < 0:
+		return false
+	SetTarget(dwVID, false)
+	return true
+
+
+func __CanMove() -> bool:
+	var pkInstMain: Variant = NEW_GetMainActorPtr()
+	if pkInstMain == null:
+		return false
+	return not bool(pkInstMain.call("IsDead"))
+
+
+func __CanAttack() -> bool:
+	var pkInstMain: Variant = NEW_GetMainActorPtr()
+	if pkInstMain == null:
+		return false
+	return not bool(pkInstMain.call("IsDead"))
+
+
+func __ClearReservedAction() -> void:
+	m_eReservedMode = MODE_NONE
+	m_dwVIDReserved = 0
+	m_dwIIDReserved = 0
+	m_dwPSIDReserved = 0
+	m_kPPosReserved = Vector3.ZERO
+	m_fReservedDelayTime = 0.0
+
+
+# PythonPlayerInput.cpp:937 CPythonPlayer::__ReserveClickActor
+func __ReserveClickActor(dwActorID: int) -> void:
+	m_eReservedMode = MODE_CLICK_ACTOR
+	m_dwVIDReserved = dwActorID
+
+
+# PythonPlayerInput.cpp:943 CPythonPlayer::__ReserveClickGround
+func __ReserveClickGround(kPPosPickedGround: Vector3) -> void:
+	m_eReservedMode = MODE_CLICK_POSITION
+	m_kPPosReserved = kPPosPickedGround
+	m_fReservedDelayTime = 0.1
+
+
+# PythonPlayerInput.cpp:929 CPythonPlayer::__ReserveClickItem
+func __ReserveClickItem(dwItemID: int) -> void:
+	m_eReservedMode = MODE_CLICK_ITEM
+	m_dwIIDReserved = dwItemID
+
+
+# PythonPlayerInput.cpp:961 CPythonPlayer::__ReserveUseSkill
+func __ReserveUseSkill(dwActorID: int, dwSkillSlotIndex: int, dwRange: int) -> void:
+	m_eReservedMode = MODE_USE_SKILL
+	m_dwVIDReserved = dwActorID
+	m_dwSkillSlotIndexReserved = dwSkillSlotIndex
+	m_dwSkillRangeReserved = dwRange
+
+
+# PythonPlayer.cpp:1356 CPythonPlayer::__SendClickActorPacket
+func __SendClickActorPacket(rkInstVictim: Variant) -> void:
+	if rkInstVictim == null:
+		return
+	var pkInstMain: Variant = NEW_GetMainActorPtr()
+	if pkInstMain != null and bool(pkInstMain.call("IsHoldingPickAxe")) and bool(pkInstMain.call("IsMountingHorse")) and bool(rkInstVictim.call("IsResource")):
+		if m_ppyGameWindow != null and m_ppyGameWindow.has_method("OnCannotMining"):
+			m_ppyGameWindow.call("OnCannotMining")
+		return
+	var dwCurTime: int = Time.get_ticks_msec()
+	if dwCurTime >= m_dwNextClickActorTime:
+		m_dwNextClickActorTime = dwCurTime + 1000
+		var ns: Variant = _NetStream()
+		if ns != null and ns.has_method("SendOnClickPacket"):
+			ns.call("SendOnClickPacket", int(rkInstVictim.call("GetVirtualID")))
+
+
+# PythonPlayerInput.cpp:515 CPythonPlayer::__IsMovableGroundDistance
+func __IsMovableGroundDistance(rkInstMain: Variant, kPPosPickedGround: Vector3) -> bool:
+	return float(rkInstMain.call("NEW_GetDistanceFromDestPixelPosition", kPPosPickedGround)) >= m_fMovableGroundDistance
+
+
+# PythonPlayerInput.cpp:285 CPythonPlayer::__OnClickItem
+func __OnClickItem(_rkInstMain: Variant, _dwItemID: int) -> void:
+	pass
+
+
+# PythonPlayerInput.cpp:409 CPythonPlayer::__OnPressItem
+func __OnPressItem(rkInstMain: Variant, dwPickedItemID: int) -> void:
+	if m_dwLastPickItemID == dwPickedItemID:
+		return
+	__ClearReservedAction()
+	m_dwAutoAttackTargetVID = 0
+	var kPPosPickedItem: Variant = CPythonItem.Instance().GetGroundItemPosition(dwPickedItemID)
+	if kPPosPickedItem == null:
+		return
+	if not bool(rkInstMain.call("NEW_IsClickableDistanceDestPixelPosition", kPPosPickedItem)):
+		__ReserveClickItem(dwPickedItemID)
+		return
+	rkInstMain.call("NEW_Stop")
+	m_dwLastPickItemID = dwPickedItemID
+	SendClickItemPacket(dwPickedItemID)
+
+
+# PythonPlayerInput.cpp:438 CPythonPlayer::__OnClickGround
+func __OnClickGround(rkInstMain: Variant, kPPosPickedGround: Vector3) -> void:
+	if not __IsMovableGroundDistance(rkInstMain, kPPosPickedGround):
+		return
+	rkInstMain.call("NEW_MoveToDestPixelPositionDirection", kPPosPickedGround)
+
+
+# PythonPlayerInput.cpp:526 CPythonPlayer::__OnPressGround
+func __OnPressGround(rkInstMain: Variant, kPPosPickedGround: Vector3) -> void:
+	__ClearReservedAction()
+	m_dwAutoAttackTargetVID = 0
+	if not __IsMovableGroundDistance(rkInstMain, kPPosPickedGround):
+		return
+	if not bool(rkInstMain.call("NEW_MoveToDestPixelPositionDirection", kPPosPickedGround)):
+		__ReserveClickGround(kPPosPickedGround)
+
+
+# PythonPlayerInput.cpp:289 CPythonPlayer::__OnClickActor
+func __OnClickActor(rkInstMain: Variant, dwPickedActorID: int, _isAuto: bool) -> void:
+	if m_eReservedMode == MODE_USE_SKILL and m_dwTargetVID == dwPickedActorID:
+		return
+	__ClearReservedAction()
+	var pkInstVictim: Variant = CPythonCharacterManager.Instance().GetInstancePtr(dwPickedActorID)
+	if pkInstVictim == null:
+		return
+	if bool(pkInstVictim.call("IsShaman")):
+		if m_ppyGameWindow != null and m_ppyGameWindow.has_method("OpenShamanGUI"):
+			m_ppyGameWindow.call("OpenShamanGUI")
+		return
+	if bool(rkInstMain.call("IsAttackableInstance", pkInstVictim)):
+		if not __CanAttack():
+			return
+	if not bool(rkInstMain.call("NEW_IsClickableDistanceDestInstance", pkInstVictim)):
+		__ReserveClickActor(dwPickedActorID)
+		return
+	if bool(pkInstVictim.call("IsNPC")):
+		__SendClickActorPacket(pkInstVictim)
+	rkInstMain.call("NEW_Stop")
+
+
+# PythonPlayerInput.cpp:342 CPythonPlayer::__OnPressActor
+func __OnPressActor(rkInstMain: Variant, dwPickedActorID: int, isAuto: bool) -> void:
+	if m_eReservedMode == MODE_USE_SKILL and m_dwTargetVID == dwPickedActorID:
+		return
+	__ChangeTargetToPickedInstance()
+	__ClearReservedAction()
+	if not __CanAttack():
+		return
+	var pkInstVictim: Variant = CPythonCharacterManager.Instance().GetInstancePtr(dwPickedActorID)
+	if pkInstVictim == null:
+		return
+	if isAuto and bool(rkInstMain.call("IsAttackableInstance", pkInstVictim)):
+		m_dwAutoAttackTargetVID = dwPickedActorID
+	if not bool(rkInstMain.call("NEW_IsClickableDistanceDestInstance", pkInstVictim)):
+		__ReserveClickActor(dwPickedActorID)
+		return
+	if not bool(rkInstMain.call("IsAttackableInstance", pkInstVictim)):
+		return
+	rkInstMain.call("NEW_AttackToDestInstanceDirection", pkInstVictim)
+
+
+# PythonPlayerInputMouse.cpp:135 CPythonPlayer::__OnPressSmart
+func __OnPressSmart(rkInstMain: Variant, isAuto: bool) -> void:
+	var dwPickedItemID: int = __GetPickedItemID()
+	var dwPickedActorID: int = __GetPickedActorID()
+	var ground_res: Dictionary = __GetPickedGroundPos()
+	if dwPickedItemID >= 0:
+		__OnPressItem(rkInstMain, dwPickedItemID)
+	elif dwPickedActorID >= 0 and dwPickedActorID != m_dwMainCharacterIndex:
+		__OnPressActor(rkInstMain, dwPickedActorID, isAuto)
+	elif bool(ground_res.get("ok", false)):
+		__OnPressGround(rkInstMain, ground_res["pos"])
+
+
+# PythonPlayerInputMouse.cpp:174 CPythonPlayer::__OnClickSmart
+func __OnClickSmart(rkInstMain: Variant, isAuto: bool) -> void:
+	var dwPickedItemID: int = __GetPickedItemID()
+	var dwPickedActorID: int = __GetPickedActorID()
+	var ground_res: Dictionary = __GetPickedGroundPos()
+	if dwPickedItemID >= 0:
+		__OnClickItem(rkInstMain, dwPickedItemID)
+	elif dwPickedActorID >= 0 and dwPickedActorID != m_dwMainCharacterIndex:
+		__OnClickActor(rkInstMain, dwPickedActorID, isAuto)
+	elif bool(ground_res.get("ok", false)):
+		__OnClickGround(rkInstMain, ground_res["pos"])
+	else:
+		rkInstMain.call("NEW_Stop")
+
+
+# PythonPlayerInputMouse.cpp:7 CPythonPlayer::NEW_SetMouseMoveState
+func NEW_SetMouseMoveState(eMBS: int) -> void:
+	if eMBS == MBS_PRESS:
+		m_isDirMov = true
+	elif eMBS == MBS_CLICK:
+		var pkInstMain: Variant = NEW_GetMainActorPtr()
+		if pkInstMain != null:
+			pkInstMain.call("NEW_Stop")
+		m_isDirMov = false
+
+
+# PythonPlayerInputMouse.cpp:42 CPythonPlayer::NEW_SetMouseCameraState
+func NEW_SetMouseCameraState(eMBS: int) -> void:
+	if eMBS == MBS_CLICK:
+		__ChangeTargetToPickedInstance()
+		var dwVID: int = __GetPickedActorID()
+		if dwVID >= 0:
+			OpenCharacterMenu(dwVID)
+
+
+# PythonPlayerInputMouse.cpp:96 CPythonPlayer::NEW_SetMouseSmartState
+func NEW_SetMouseSmartState(eMBS: int, isAuto: bool) -> void:
+	var pkInstMain: Variant = NEW_GetMainActorPtr()
+	if pkInstMain == null:
+		return
+	if m_isOpenPrivateShop:
+		m_isSmtMov = false
+		return
+	if m_isActingEmotion:
+		return
+	if bool(pkInstMain.call("IsSleep")):
+		return
+	if eMBS == MBS_PRESS:
+		m_isSmtMov = true
+		__OnPressSmart(pkInstMain, isAuto)
+	elif eMBS == MBS_CLICK:
+		m_isSmtMov = false
+		__OnClickSmart(pkInstMain, isAuto)
+
+
+# PythonPlayerInputMouse.cpp:247 CPythonPlayer::NEW_SetMouseState
+func NEW_SetMouseState(eMBT: int, eMBS: int) -> bool:
+	if eMBT < 0 or eMBT >= m_aeMBFButton.size():
+		return false
+	m_aeMBSButton[eMBT] = eMBS
+	var eMBF: int = GetMouseFunc(eMBT)
+	match eMBF:
+		MBF_MOVE:
+			if __CanMove():
+				NEW_SetMouseMoveState(eMBS)
+		MBF_SMART:
+			if CPythonApplication.Instance().IsPressed(app_constants.DIK_LCONTROL) or CPythonApplication.Instance().IsPressed(app_constants.DIK_RCONTROL):
+				NEW_Attack()
+			else:
+				NEW_SetMouseSmartState(eMBS, false)
+		MBF_CAMERA:
+			NEW_SetMouseCameraState(eMBS)
+		MBF_AUTO:
+			NEW_SetMouseSmartState(eMBS, true)
+		MBF_ATTACK:
+			NEW_Attack()
+		MBF_SKILL:
+			if CPythonApplication.Instance().IsPressed(app_constants.DIK_LCONTROL):
+				NEW_SetMouseCameraState(eMBS)
+			elif eMBS == MBS_PRESS:
+				__ChangeTargetToPickedInstance()
+	return true
+
+
 func SetMouseState(dwMBT: int, dwMBS: int) -> void:
-	if dwMBT >= 0 and dwMBT < m_aeMBSButton.size():
-		m_aeMBSButton[dwMBT] = dwMBS
+	NEW_SetMouseState(dwMBT, dwMBS)
 
 
+# PythonPlayerInput.cpp:984 CPythonPlayer::__ReserveProcess_ClickActor
+func __ReserveProcess_ClickActor() -> void:
+	var pkInstMain: Variant = NEW_GetMainActorPtr()
+	var pkInstReserved: Variant = CPythonCharacterManager.Instance().GetInstancePtr(m_dwVIDReserved)
+	if pkInstMain == null or pkInstReserved == null:
+		__ClearReservedAction()
+		return
+	if not bool(pkInstMain.call("NEW_IsClickableDistanceDestInstance", pkInstReserved)):
+		pkInstMain.call("NEW_MoveToDestInstanceDirection", pkInstReserved)
+		return
+	if not bool(pkInstMain.call("IsAttackableInstance", pkInstReserved)):
+		pkInstMain.call("NEW_Stop")
+		__SendClickActorPacket(pkInstReserved)
+		__ClearReservedAction()
+		return
+	if bool(pkInstReserved.call("IsDead")):
+		__ClearReservedAction()
+		return
+	if bool(pkInstMain.call("IsInSafe")):
+		if m_ppyGameWindow != null and m_ppyGameWindow.has_method("OnCannotAttack"):
+			m_ppyGameWindow.call("OnCannotAttack", m_dwMainCharacterIndex, "IN_SAFE")
+		pkInstMain.call("NEW_Stop")
+		__ClearReservedAction()
+		return
+	if bool(pkInstReserved.call("IsInSafe")):
+		if m_ppyGameWindow != null and m_ppyGameWindow.has_method("OnCannotAttack"):
+			m_ppyGameWindow.call("OnCannotAttack", m_dwMainCharacterIndex, "DEST_IN_SAFE")
+		pkInstMain.call("NEW_Stop")
+		__ClearReservedAction()
+		return
+	pkInstMain.call("NEW_AttackToDestInstanceDirection", pkInstReserved)
+	__ClearReservedAction()
+
+
+# PythonPlayerInputMouse.cpp:304 CPythonPlayer::NEW_RefreshMouseWalkingDirection
+func NEW_RefreshMouseWalkingDirection() -> void:
+	var pkInstMain: Variant = NEW_GetMainActorPtr()
+	if pkInstMain == null:
+		return
+	match m_eReservedMode:
+		MODE_CLICK_ITEM:
+			var kPPosPickedItem: Variant = CPythonItem.Instance().GetGroundItemPosition(m_dwIIDReserved)
+			if kPPosPickedItem != null:
+				var dist: float = 110.0 if bool(pkInstMain.call("IsMountingHorse")) else 20.0
+				if float(pkInstMain.call("NEW_GetDistanceFromDestPixelPosition", kPPosPickedItem)) < dist:
+					var pcur: Vector3 = pkInstMain.call("NEW_GetPixelPosition")
+					var frot: float = float(pkInstMain.call("GetRotation"))
+					var ns: Variant = _NetStream()
+					if ns != null and ns.has_method("SendCharacterStatePacket"):
+						ns.call("SendCharacterStatePacket", Vector2(pcur.x, pcur.y), frot, 0, 0)
+					SendClickItemPacket(m_dwIIDReserved)
+					pkInstMain.call("NEW_Stop")
+					__ClearReservedAction()
+				else:
+					pkInstMain.call("NEW_MoveToDestPixelPositionDirection", kPPosPickedItem)
+			else:
+				__ClearReservedAction()
+		MODE_CLICK_ACTOR:
+			__ReserveProcess_ClickActor()
+		MODE_CLICK_POSITION:
+			if not bool(pkInstMain.call("isLock")):
+				m_fReservedDelayTime -= maxf(0.0, CTimer.Instance().GetElapsedSecond())
+				if m_fReservedDelayTime <= 0.0:
+					pkInstMain.call("NEW_MoveToDestPixelPositionDirection", m_kPPosReserved)
+					__ClearReservedAction()
+		MODE_USE_SKILL:
+			var pkInstReserved: Variant = CPythonCharacterManager.Instance().GetInstancePtr(m_dwVIDReserved)
+			if pkInstReserved != null:
+				var fDistance: float = float(pkInstMain.call("GetDistance", pkInstReserved))
+				if GameUtil.IS_HUGE_RACE(int(pkInstReserved.call("GetRace"))):
+					fDistance -= 200.0
+				if fDistance < float(m_dwSkillRangeReserved):
+					SetTarget(m_dwVIDReserved, false)
+					ClickSkillSlot(m_dwSkillSlotIndexReserved)
+					__ClearReservedAction()
+				else:
+					pkInstMain.call("NEW_MoveToDestInstanceDirection", pkInstReserved)
+			else:
+				__ClearReservedAction()
+	if m_isSmtMov:
+		__OnPressSmart(pkInstMain, false)
 func SetMouseFunc(dwMBT: int, dwMBF: int) -> void:
 	if dwMBT >= 0 and dwMBT < m_aeMBFButton.size():
 		m_aeMBFButton[dwMBT] = dwMBF
@@ -1347,9 +1796,16 @@ func CheckAffect(dwType: int, bApplyOn: int) -> bool:
 	return bool(m_affects.get("%d:%d" % [dwType, bApplyOn], false))
 
 
-func SetAffect(dwType: int, bApplyOn: int, bEnabled: bool) -> void:
+func ClearAffects() -> void:
+	m_affects.clear()
+
+
+func SetAffect(dwType: int, bApplyOn: int = 0, bEnabled: bool = true) -> void:
 	m_affects["%d:%d" % [dwType, bApplyOn]] = bEnabled
 
+
+func ResetAffect(uAffect: int) -> void:
+	m_affects.erase("%d:0" % uAffect)
 
 func RegisterEmotionIcon(dwEmotionIndex: int, c_szFileName: String) -> void:
 	var res: CResource = CResourceManager.Instance().GetResourcePointer(c_szFileName)

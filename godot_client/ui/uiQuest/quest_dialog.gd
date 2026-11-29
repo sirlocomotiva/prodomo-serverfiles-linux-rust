@@ -135,6 +135,7 @@ func OnCancel():
 func CloseSelf():
 	if QuestCurtain != null:
 		QuestCurtain.CurtainMode = self.nextCurtainMode
+	self.Hide()
 	self.btnNext = null
 	self.descWindow = null
 	self.btnAnswer = null
@@ -142,9 +143,11 @@ func CloseSelf():
 	if self.descIndex != null:
 		event.ClearEventSet(self.descIndex)
 		self.descIndex = null
+	if self.hWnd != null:
+		wndMgr.Destroy(self.hWnd)
+		self.hWnd = null
 
 	self.focusIndex = 0
-
 
 # uiquest.py:352 QuestDialog.Destroy
 func Destroy():
@@ -167,6 +170,8 @@ func Destroy():
 
 # uiquest.py:370 QuestDialog.OnUpdate
 func OnUpdate():
+	if self.descIndex == null:
+		return
 	if self.skin == SKIN_CINEMA:
 		event.UpdateEventSet(self.descIndex, 50, -(wndMgr.GetScreenHeight() - 44))
 	elif self.skin == 3:
@@ -497,6 +502,9 @@ func OnKeyDown(key):
 
 # uiquest.py:666 QuestDialog.OnPressEscapeKey
 func OnPressEscapeKey():
+	if self.descIndex == null:
+		self.Hide()
+		return false
 	if self.btnNext != null:
 		if event.BUTTON_TYPE_CANCEL == self.nextButtonType:
 			event.SelectAnswer(self.descIndex, 254)

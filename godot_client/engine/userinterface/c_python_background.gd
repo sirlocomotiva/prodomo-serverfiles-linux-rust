@@ -222,8 +222,9 @@ func LoadMap(c_szMapPathName: String, x: float, y: float, z: float) -> bool:
 			break
 	if _map_outdoor != null and is_instance_valid(_map_outdoor) and _map_outdoor.has_method("load_map"):
 		_map_outdoor.call("load_map", c_szMapPathName)
+		if (x != 0.0 or y != 0.0) and _map_outdoor.has_method("preload_around"):
+			_map_outdoor.call("preload_around", Vector3(x * 0.01, z * 0.01, y * 0.01))
 	return true
-
 
 # PythonBackground.cpp:465 CPythonBackground::Warp
 func Warp(dwX: int, dwY: int) -> bool:
@@ -314,9 +315,36 @@ func SetEnvironmentData(iIndex: int) -> bool:
 
 # PythonBackground.cpp:610 CPythonBackground::GetPickingPoint
 func GetPickingPoint() -> Dictionary:
+	var app_inst: CPythonApplication = CPythonApplication.Instance()
+	var cam_wrap: Object = app_inst._GetCurrentCamera() if app_inst != null else null
+	if cam_wrap != null and _map_outdoor != null and is_instance_valid(_map_outdoor):
+		var cam: Camera3D = cam_wrap.get("camera") as Camera3D
+		if cam != null and is_instance_valid(cam):
+			var mp: Array = CWindowManager.Instance().GetMousePosition()
+			var screen_pt := Vector2(float(mp[0]), float(mp[1]))
+			var ro: Vector3 = cam.project_ray_origin(screen_pt)
+			var rd: Vector3 = cam.project_ray_normal(screen_pt)
+			# Ray-march terrain heightfield in Godot meters, convert hit to Metin2 world cm
+			var prev_t: float = 0.0
+			var prev_diff: float = 1.0
+			var t: float = 1.0
+			while t <= 200.0:
+				var pt: Vector3 = ro + rd * t
+				var m2_x: float = pt.x * 100.0
+				var m2_py: float = pt.z * 100.0
+				var h_cm: float = GetHeight(m2_x, m2_py)
+				var diff: float = pt.y - (h_cm * 0.01)
+				if diff <= 0.0:
+					var frac: float = prev_diff / maxf(0.0001, prev_diff - diff)
+					var hit_pt: Vector3 = ro + rd * lerpf(prev_t, t, clampf(frac, 0.0, 1.0))
+					var hit_m2 := Vector3(hit_pt.x * 100.0, -hit_pt.z * 100.0, hit_pt.y * 100.0)
+					_picking_point = hit_m2
+					return {"ok": true, "pos": hit_m2}
+				prev_t = t
+				prev_diff = diff
+				t += 1.0
+			return {"ok": false, "pos": _picking_point}
 	return {"ok": true, "pos": _picking_point}
-
-
 func SetPickingPoint(pos: Vector3) -> void:
 	_picking_point = pos
 
@@ -342,8 +370,7 @@ func SetBackgroundDirLight() -> void:
 func Update(fCenterX: float, fCenterY: float, fCenterZ: float) -> void:
 	_camera_pos = Vector3(fCenterX, fCenterY, fCenterZ)
 	if _map_outdoor != null and is_instance_valid(_map_outdoor) and _map_outdoor.has_method("update_streaming"):
-		_map_outdoor.call("update_streaming", Vector3(fCenterX * 0.01, fCenterZ * 0.01, -fCenterY * 0.01))
-
+		_map_outdoor.call("update_streaming", Vector3(fCenterX * 0.01, fCenterZ * 0.01, fCenterY * 0.01))
 
 func Render() -> void:
 	pass
@@ -388,8 +415,8 @@ func RenderCharacterShadowToTexture() -> void:
 # PythonBackground.cpp:740 CPythonBackground::GetHeight
 func GetHeight(fx: float, fy: float) -> float:
 	if _map_outdoor != null and is_instance_valid(_map_outdoor) and _map_outdoor.has_method("get_height"):
-		# Metin2 (fx, fy) cm -> Godot (x, z) meters, height returned in meters -> cm
-		return float(_map_outdoor.call("get_height", fx * 0.01, -fy * 0.01)) * 100.0
+		# Metin2 pixel space (fx, fy) cm -> Godot (x, z) meters (+Z = +PixelY), height returned in meters -> cm
+		return float(_map_outdoor.call("get_height", fx * 0.01, fy * 0.01)) * 100.0
 	return 0.0
 
 const ATTRIBUTE_BLOCK := 1
@@ -398,10 +425,9 @@ const ATTRIBUTE_BLOCK := 1
 # MapManager.cpp:259 CMapManager::isAttrOn (delegated through CPythonBackground)
 func isAttrOn(fx: float, fy: float, byAttr: int) -> bool:
 	if _map_outdoor != null and is_instance_valid(_map_outdoor) and _map_outdoor.has_method("get_attr"):
-		var attr: int = int(_map_outdoor.call("get_attr", fx * 0.01, -fy * 0.01))
+		var attr: int = int(_map_outdoor.call("get_attr", fx * 0.01, fy * 0.01))
 		return (attr & byAttr) != 0
 	return false
-
 
 # PythonBackground.cpp:770 CPythonBackground::SetShadowLevel
 func SetShadowLevel(eLevel: int) -> void:

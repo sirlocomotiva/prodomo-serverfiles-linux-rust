@@ -103,8 +103,8 @@ const RECOVERY_SECONDS: u32 = 3;
 /// (`G/char_resist.cpp:71`).
 pub(super) const POISON_TICK_SECONDS: u32 = 3;
 
-/// `AFF_POISON` (`G/affect.h:214`) as a word-0 bit: flag 5 is bit 4.
-const AFF_POISON_WORD: u32 = 1 << 4;
+/// `AFF_POISON` (`G/affect.h:214`) as a word-0 bit: flag 4 is bit 3.
+const AFF_POISON_WORD: u32 = 1 << (crate::loading_phase::AFF_POISON - 1);
 
 /// `eFRS_HERESEC`: `/restart_here` is refused while more seconds than this are left of the dead
 /// event (`G/cmd_general.cpp:552`).

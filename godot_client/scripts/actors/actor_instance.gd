@@ -215,8 +215,6 @@ func apply_patch(patch: Dictionary, race_mgr: RaceManager = null) -> void:
 		_lunge_vel = Vector3.ZERO
 		if is_instance_valid(_visual_root):
 			_visual_root.position.y = 0.0
-		if is_main and PlayerState:
-			PlayerState.world_pos = global_position
 	if patch.has("name"):
 		actor_name = str(patch["name"])
 	if patch.has("level"):
@@ -1505,7 +1503,7 @@ func _build_stylized_fallback_model() -> Node3D:
 			Color(0.38, 0.20, 0.52), # Sura violet
 			Color(0.62, 0.52, 0.24), # Shaman gold
 		]
-		var job_idx: int = PlayerState.race_to_job(race) if PlayerState else 0
+		var job_idx: int = race % 4
 		primary_col = job_cols[clampi(job_idx, 0, 3)]
 
 	var torso := MeshInstance3D.new()

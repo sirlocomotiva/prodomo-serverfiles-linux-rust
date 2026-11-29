@@ -769,48 +769,54 @@ Group MotionEventData
 	_check(has_sloped_verts, "ActorInstance target ring decal conforms to sloped terrain/walkable surface")
 	cw_decal.free()
 
-	# ActorManager hit-frame multi-target CG_ATTACK delivery & HitLimitCount (engine.actor.battle)
-	var am := ActorManager.new()
-	root.add_child(am)
-	am.main_vid = 5001
-	am.actors[5001] = actor
-	var prev_main_vid: int = 0
-	var pstate: Node = root.get_node_or_null("PlayerState")
-	if pstate != null:
-		prev_main_vid = int(pstate.get(&"main_vid"))
-		pstate.set(&"main_vid", 5001)
-	actor.set_yaw_degrees(0.0, true) # Forward is +Z
-
-	var mobs: Array[ActorInstance] = []
-	for i in range(3):
-		var m := ActorInstance.new()
-		m.init_from_info({
-			"vid": 6001 + i,
-			"race": 101,
-			"actor_type": ActorInstance.TYPE_MONSTER,
-			"name": "Wolf_%d" % i,
-			"pos": Vector3(20.0 + float(i - 1) * 0.6, 0.0, 21.6),
-		})
-		root.add_child(m)
-		am.actors[m.vid] = m
-		mobs.append(m)
-
-	am.schedule_melee_hit_for_test(0.18, 0.36, 2, 3.2, 78.0, 0)
-	var before_hit: Array[int] = am.tick_pending_melee_hits(0.10)
-	var on_hit: Array[int] = am.tick_pending_melee_hits(0.12)
-	var after_hit: Array[int] = am.tick_pending_melee_hits(0.10)
-	_check(before_hit.is_empty() and on_hit.size() == 2 and after_hit.is_empty(),
-		"ActorManager delays CG_ATTACK until hit-frame window and enforces HitLimitCount=2 across multi-target arc",
-		"before=%d on=%d after=%d" % [before_hit.size(), on_hit.size(), after_hit.size()])
-
-	if pstate != null:
-		pstate.set(&"main_vid", prev_main_vid)
-	am.actors.clear()
-	for m in mobs:
-		m.queue_free()
-	am.queue_free()
+	# CInstanceBase + CPythonCharacterManager attack & collision checks (engine.actor.battle)
+	var chrmgr := CPythonCharacterManager.Instance()
+	chrmgr.DeleteAllInstances()
+	var cd_a := CInstanceBase.SCreateData.new()
+	cd_a.m_dwVID = 5001
+	cd_a.m_dwRace = 0
+	cd_a.m_dwWeapon = 19 # One-hand sword with full combo_01.msa HitPosition sweep
+	cd_a.m_bType = CInstanceBase.TYPE_PC
+	cd_a.m_stName = "Attacker"
+	cd_a.m_lPosX = 2000
+	cd_a.m_lPosY = 2000
+	cd_a.m_isMain = true
+	var inst_a := chrmgr.CreateInstance(cd_a)
+	chrmgr.SetMainInstance(5001)
+	var cd_m := CInstanceBase.SCreateData.new()
+	cd_m.m_dwVID = 6001
+	cd_m.m_dwRace = 101
+	cd_m.m_bType = CInstanceBase.TYPE_ENEMY
+	cd_m.m_stName = "Wolf_0"
+	cd_m.m_lPosX = 2000
+	cd_m.m_lPosY = 2120 # 120 cm straight ahead (-Y in actor local / +Y in pixel coords)
+	var inst_m := chrmgr.CreateInstance(cd_m)
+	inst_a.InputComboAttack(0.0)
+	var hit_list: Array = inst_a.m_kCurAttackMotionData.get("hit_data", [])
+	var map_hp: Array = (hit_list[0] as Dictionary).get("map_hit_position", []) if not hit_list.is_empty() else []
+	var atk_start: float = float(inst_a.m_kCurAttackMotionData.get("attacking_start_time", 0.0))
+	var atk_dur: float = float(inst_a.m_kCurMotNode.get("fDuration", 0.0))
+	# Before AttackingStartTime: no HitPosition sample falls in range -> false
+	inst_a.m_fSecondElapsed = 0.02
+	inst_a.m_fLocalTime = float(inst_a.m_kCurMotNode["fStartTime"]) + maxf(0.0, atk_start - 0.05)
+	var pre_hit: bool = inst_a.CheckAttacking(inst_m)
+	# Step through real combo_01.msa HitPosition arc -> DetectCollisionDynamicZCylinderVSDynamicZCylinder hits Wolf_0
+	var can_hit := false
+	var t_cur: float = atk_start
+	while t_cur <= atk_dur and not can_hit:
+		inst_a.m_fLocalTime = float(inst_a.m_kCurMotNode["fStartTime"]) + t_cur
+		if inst_a.CheckAttacking(inst_m):
+			can_hit = true
+		t_cur += 0.015
+	# Advance past fEndTime -> CurrentMotionProcess ends the once-motion
+	inst_a.m_fLocalTime = float(inst_a.m_kCurMotNode["fEndTime"]) + 0.01
+	inst_a.CurrentMotionProcess()
+	var post_ended: bool = not inst_a.m_isAttacking and not inst_a.CheckAttacking(inst_m)
+	_check(atk_dur > 0.0 and not map_hp.is_empty() and not pre_hit and can_hit and post_ended,
+		"CInstanceBase.__NormalAttackProcess uses real .msa mapHitPosition + DetectCollisionDynamicZCylinderVSDynamicZCylinder + CurrentMotionProcess",
+		"dur=%.3f samples=%d pre=%s hit=%s post_ended=%s" % [atk_dur, map_hp.size(), str(pre_hit), str(can_hit), str(post_ended)])
+	chrmgr.DeleteAllInstances()
 	actor.queue_free()
-
 	# CNetworkActorManager lifecycle (engine.actor_manager)
 	var nam := CNetworkActorManager.new()
 	nam.SetMainActorVID(5001)

@@ -278,13 +278,25 @@ class _MSWindow:
 		mouse_filter = Control.MOUSE_FILTER_STOP
 		focus_mode = Control.FOCUS_ALL
 
-	func _gui_input(event: InputEvent) -> void:
-		if CPythonApplication.ms_pInstance != null:
-			CPythonApplication.ms_pInstance.WindowProcedure(event)
+	func _gui_input(_event: InputEvent) -> void:
 		accept_event()
 
 	func _input(event: InputEvent) -> void:
-		if event is InputEventKey and CPythonApplication.ms_pInstance != null:
+		if CPythonApplication.ms_pInstance == null or not visible:
+			return
+		if event is InputEventKey:
+			var kev := event as InputEventKey
+			var is_fs_shortcut := kev.pressed and not kev.echo and (
+				((kev.keycode == KEY_ENTER or kev.keycode == KEY_KP_ENTER) and kev.alt_pressed)
+				or (kev.keycode == KEY_F and kev.ctrl_pressed and kev.meta_pressed)
+			)
+			if is_fs_shortcut:
+				return
+			CPythonApplication.ms_pInstance.WindowProcedure(event)
+			var vp := get_viewport()
+			if vp != null:
+				vp.set_input_as_handled()
+		elif event is InputEventMouse:
 			CPythonApplication.ms_pInstance.WindowProcedure(event)
 
 	func _notification(what: int) -> void:
@@ -464,8 +476,6 @@ func Process() -> bool:
 	var res_mgr := CResourceManager.Instance()
 	if res_mgr != null and res_mgr.has_method("Update"):
 		res_mgr.Update()
-	if CPythonBackground._instance != null and CPythonBackground._instance.IsMapReady():
-		CPythonBackground._instance.Update(m_v3CenterPosition.x, m_v3CenterPosition.y, m_v3CenterPosition.z)
 	if CEffectManager._instance != null:
 		CEffectManager._instance.Update()
 	if CFlyingManager._instance != null:
@@ -888,8 +898,10 @@ func GetFaceCount() -> int:
 
 # PythonApplication.cpp:1314 CPythonApplication::SetGlobalCenterPosition
 func SetGlobalCenterPosition(x: int, y: int) -> void:
-	# CPythonBackground::GlobalPositionToLocalPosition + GetHeight are the 3D background port's.
-	SetCenterPosition(float(x), float(y), 0.0)
+	var bg := CPythonBackground.Instance()
+	var local := bg.GlobalPositionToLocalPosition(x, y) if bg != null else Vector2i(x, y)
+	var fz := bg.GetHeight(float(local.x), float(local.y)) if bg != null else 0.0
+	SetCenterPosition(float(local.x), float(local.y), fz)
 
 
 # PythonApplication.cpp:332 CPythonApplication::UpdateGame
@@ -904,22 +916,33 @@ func UpdateGame() -> void:
 	CPythonItem.Instance().Update(ptMouse)
 	CPythonPlayer.Instance().Update()
 	var kPPosMainActor: Vector3 = CPythonPlayer.Instance().GetMainCharacterPosition()
+	# PythonApplication.cpp:362 Update background in pixel space (+y), then store D3D render-space center (-y).
+	if CPythonBackground._instance != null and CPythonBackground._instance.IsMapReady():
+		CPythonBackground._instance.Update(kPPosMainActor.x, kPPosMainActor.y, kPPosMainActor.z)
 	SetCenterPosition(kPPosMainActor.x, kPPosMainActor.y, kPPosMainActor.z)
 
 
-# PythonApplication.cpp:167 CPythonApplication::RenderGame
+# PythonApplication.cpp:167-231 CPythonApplication::RenderGame
 func RenderGame() -> void:
 	var fAspect := m_kWndMgr.GetAspect() if m_kWndMgr != null else 4.0 / 3.0
+	var bg := CPythonBackground.Instance()
+	var fFarClip := bg.GetFarClip() if bg != null else 25600.0
 	var fFOV := m_pySystem.GetFOVLevel() if m_pySystem != null else 30.0
 	if m_pyGraphic != null:
-		m_pyGraphic.SetPerspective(fFOV, fAspect, 100.0, 25600.0)
+		m_pyGraphic.SetPerspective(fFOV, fAspect, 100.0, fFarClip)
 	CPythonCharacterManager.Instance().Deform()
+	if bg != null:
+		bg.RenderCharacterShadowToTexture()
+	if m_pyGraphic != null:
+		m_pyGraphic.SetGameRenderState()
+		m_pyGraphic.PushState()
+		var pos := m_kWndMgr.GetMousePosition() if m_kWndMgr != null else [0, 0]
+		m_pyGraphic.SetCursorPosition(int(pos[0]), int(pos[1]))
 	CPythonCharacterManager.Instance().Render()
+	if CEffectManager._instance != null:
+		CEffectManager._instance.Render()
 	CPythonItem.Instance().Render()
 	CFlyingManager.Instance().Render()
-	# PythonApplication.cpp:245: RenderGame pushes matrix state before GameWindow.OnRender pops it.
-	if m_pyGraphic != null:
-		m_pyGraphic.PushState()
 
 # PythonApplication.cpp:921 LoadLocaleData (NEW_LOCALE release build)
 static func LoadLocaleData(localePath: String) -> bool:
@@ -1120,6 +1143,8 @@ func __UpdateCamera() -> void:
 		m_kCmrPos.m_fUpDir += m_kCmrSpd.m_fUpDir
 		var pMainCamera := _GetCurrentCamera()
 		if pMainCamera != null:
+			if pMainCamera.has_method("SetCenterPositionMetin2"):
+				pMainCamera.call("SetCenterPositionMetin2", m_v3CenterPosition)
 			if moved and pMainCamera.has_method("SetCameraState"):
 				pMainCamera.call("SetCameraState", m_fCameraDistance, m_fCameraPitch, m_fCameraRotation, m_fCameraTargetHeight)
 			if pMainCamera.has_method("IsDraging") and bool(pMainCamera.call("IsDraging")):
@@ -1801,10 +1826,7 @@ func WindowProcedure(event: InputEvent) -> void:
 	if event is InputEventMouse:
 		var kPos: Vector2 = (event as InputEventMouse).position
 		m_kCursorPos = Vector2i(int(kPos.x), int(kPos.y))
-		if event is InputEventMouseMotion:
-			OnMouseMove(m_kCursorPos.x, m_kCursorPos.y)
 	if event is InputEventMouseButton:
-		OnMouseMove(m_kCursorPos.x, m_kCursorPos.y)
 		var e := event as InputEventMouseButton
 		var x := m_kCursorPos.x
 		var y := m_kCursorPos.y

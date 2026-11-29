@@ -32356,8 +32356,8 @@ fn skill_flag_rows(database: &ScratchDatabase) {
 
 /// `cmd.invisible` and `cmd.cooltime` (`do_invisibility`, `do_cooltime`,
 /// `G/cmd_gm.cpp:2253-2264`, `:2735-2738`). A player hears the dispatch
-/// refusal. The first `/invisible` adds 203 with flag 3 and the infinite
-/// duration and both clients hear the caller's update with flag 3 set; the
+/// refusal. The first `/invisible` adds 203 with flag 2 (`AFF_INVISIBILITY`, bit 1 = 0x2)
+/// and the infinite duration and both clients hear the caller's update with bit 1 set; the
 /// second takes the 203 back and both hear the update with the flag gone.
 /// `/cooltime` is silent and casts again at once.
 #[test]
@@ -32376,8 +32376,8 @@ fn a_gm_toggles_invisibility_and_disables_cooltime() {
         an_info_line(prodomo::command::NO_SUCH_COMMAND.as_bytes()),
         "a player cannot turn invisible"
     );
-    // On: the 203 with flag 3 and the infinite duration, then the caller's
-    // update with bit 2 set, on both wires.
+    // On: the 203 with flag 2 (`AFF_INVISIBILITY`) and the infinite duration, then the
+    // caller's update with bit 1 (0x2, `AFFECT_INVISIBILITY`) set, on both wires.
     alice.send_record(&client_chat(CHAT_TALKING, b"/invisible"));
     let wire = alice.wire_for(std::time::Duration::from_secs(2));
     let add = wire
@@ -32386,7 +32386,7 @@ fn a_gm_toggles_invisibility_and_disables_cooltime() {
         .expect("the add rides");
     assert_eq!(u32::from_le_bytes(add[1..5].try_into().unwrap()), 203);
     assert_eq!(add[5], 0, "POINT_NONE");
-    assert_eq!(u32::from_le_bytes(add[10..14].try_into().unwrap()), 3);
+    assert_eq!(u32::from_le_bytes(add[10..14].try_into().unwrap()), 2);
     assert_eq!(
         i32::from_le_bytes(add[14..18].try_into().unwrap()),
         1_471_228_928,
@@ -32399,10 +32399,10 @@ fn a_gm_toggles_invisibility_and_disables_cooltime() {
                 && u32::from_le_bytes(record[1..5].try_into().unwrap()) == alice_vid
         })
         .expect("the caller's update rides");
-    assert_ne!(
-        u32::from_le_bytes(update[20..24].try_into().unwrap()) & 0x4,
-        0,
-        "flag 3 stands"
+    assert_eq!(
+        u32::from_le_bytes(update[20..24].try_into().unwrap()) & 0x6,
+        0x2,
+        "AFF_INVISIBILITY sets bit 1 (0x2), not AFF_SPAWN bit 2 (0x4)"
     );
     let seen = yankee.wire_for(std::time::Duration::from_secs(2));
     let update = seen
@@ -32412,10 +32412,10 @@ fn a_gm_toggles_invisibility_and_disables_cooltime() {
                 && u32::from_le_bytes(record[1..5].try_into().unwrap()) == alice_vid
         })
         .expect("the watcher hears the update");
-    assert_ne!(
-        u32::from_le_bytes(update[20..24].try_into().unwrap()) & 0x4,
-        0,
-        "the watcher hears flag 3"
+    assert_eq!(
+        u32::from_le_bytes(update[20..24].try_into().unwrap()) & 0x6,
+        0x2,
+        "the watcher hears bit 1 (0x2), not AFF_SPAWN bit 2 (0x4)"
     );
     // Off: the 203's remove, then both updates with the flag gone.
     alice.send_record(&client_chat(CHAT_TALKING, b"/invisible"));
@@ -32435,9 +32435,9 @@ fn a_gm_toggles_invisibility_and_disables_cooltime() {
         })
         .expect("the caller's update rides back");
     assert_eq!(
-        u32::from_le_bytes(update[20..24].try_into().unwrap()) & 0x4,
+        u32::from_le_bytes(update[20..24].try_into().unwrap()) & 0x2,
         0,
-        "flag 3 falls"
+        "flag 2 falls"
     );
     let seen = yankee.wire_for(std::time::Duration::from_secs(2));
     let update = seen
@@ -32448,7 +32448,7 @@ fn a_gm_toggles_invisibility_and_disables_cooltime() {
         })
         .expect("the watcher hears the update back");
     assert_eq!(
-        u32::from_le_bytes(update[20..24].try_into().unwrap()) & 0x4,
+        u32::from_le_bytes(update[20..24].try_into().unwrap()) & 0x2,
         0,
         "the watcher hears the fall"
     );
@@ -32532,7 +32532,7 @@ fn a_gm_lists_affects() {
     assert_eq!(&row[10..15], b" 540 ", "the dragon-soul row sits between");
     let row = alice.read_game();
     assert_eq!(&row[10..20], b" 203     0", "the 203's row");
-    assert_eq!(&row[38..39], b"3", "the 203's flag");
+    assert_eq!(&row[38..39], b"2", "the 203's flag (AFF_INVISIBILITY = 2)");
     // One unknown word falls back to the caller: the head names Alpha again.
     alice.send_record(&client_chat(CHAT_TALKING, b"/affect_remove Nobody"));
     read_affect_list_head(&mut alice, b"Alpha", "the fallback");
@@ -32549,7 +32549,7 @@ fn a_gm_lists_affects() {
 
 /// `cmd.affect_remove` (`do_affect_remove`, `G/cmd_gm.cpp:3865-3918`): the removal
 /// half. Two words remove the type-and-point rows with the success line, the
-/// 203's remove, and the flag-3 fall on the caller's update; again the miss
+/// 203's remove, and the flag-2 fall on the caller's update; again the miss
 /// line answers.
 #[test]
 fn a_gm_removes_an_affect() {
@@ -32581,9 +32581,9 @@ fn a_gm_removes_an_affect() {
         })
         .expect("the caller's update rides");
     assert_eq!(
-        u32::from_le_bytes(update[20..24].try_into().unwrap()) & 0x4,
+        u32::from_le_bytes(update[20..24].try_into().unwrap()) & 0x2,
         0,
-        "flag 3 falls"
+        "flag 2 falls"
     );
     assert!(
         wire.iter()
@@ -42903,7 +42903,7 @@ const TAIL_PROBE: &[u8] = b"quest dungeon_tail_probe begin\n\
     if pc.in_dungeon() then\n\
     if pc.get_name() == \"Alpha\" then\n\
     for race=0,7 do d.set_damage_from_race(race, pc.get_vid()) end\n\
-    d.set_damage_from_affect(36, pc.get_vid())\n\
+    d.set_damage_from_affect(35, pc.get_vid())\n\
     end\n\
     server_timer(\"tail_report\", 2, d.get_map_index())\n\
     server_timer(\"tail_exit\", 8, d.get_map_index())\n\
@@ -55166,7 +55166,7 @@ fn a_marriage_ring_needs_a_spouse_and_a_ramadan_candy_lands_its_three_rows_once(
     assert_eq!(
         adds,
         [
-            (300, 19, 10, 13, 1800),
+            (300, 19, 10, 12, 1800),
             (300, 114, 5, 0, 1800),
             (300, 116, 10, 0, 1800)
         ],
@@ -67655,8 +67655,8 @@ fn a_level_to_120_grants_the_top_row_and_a_move_off_fells_it() {
     );
     assert_eq!(
         u32::from_le_bytes(adds[0][10..14].try_into().expect("a flag")),
-        44,
-        "the row carries flag 44"
+        43,
+        "the row carries flag 43 (AFF_PLAYER_TOP_1)"
     );
     check(&database, "(SELECT COUNT(*) FROM player_top) = 1");
     // When: `/level 119`. Then: the 321 row's remove rides, and the store row

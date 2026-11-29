@@ -59315,3 +59315,152 @@ Rust gates (`tools/gates.sh` inside `rust:1.100.0-bookworm`, `cargo 1.100.0` / `
 
 Parity: unchanged at 2,332 server rows (1,812 `ported`, 520 `unused`); 609 scenarios. Client
 Parity: 2,436 rows, 531 `ported`, 1,866 `partial`, 39 `unused`, 0 `missing`.
+
+## 752. Single-stack Godot 3D engine cutover, live G4/G5/G6 Rust-server E2E suites, and Rust `EAffectBits` off-by-one fix
+
+Completed the single-stack 3D cutover of the Godot client (removing all legacy dual-stack autoloads
+and network/actor code), built and ran live G4/G5/G6 end-to-end play-through suites against the real
+Rust `prodomo` binary (`tools/live_e2e_gate.sh`), fixed a 23-constant off-by-one `EAffectBits`
+Rewrite bug uncovered by live client testing, rebuilt and isolated-boot-verified the macOS `.app`
+bundle, and promoted only directly-asserted Client Parity rows.
+
+- **Single-stack 3D engine cutover (deleting 6,971 lines of legacy dual-stack dead weight):**
+  - Deleted legacy autoloads and modules `godot_client/autoload/net_client.gd`,
+    `player_state.gd`, `prodomo_systems.gd`, `scripts/actors/actor_manager.gd`,
+    `scripts/net/network_stream.gd`, `scripts/net/packet_codec.gd`, and
+    `tests/test_live_rust_server.gd` (with `.uid` files), and removed the three autoloads from
+    `godot_client/project.godot`.
+  - Negative search control (`rg '\b(NetClient|PlayerState|ProdomoSystems)\b' godot_client`): 0 code,
+    scene, or `project.godot` hits (only two descriptive comments in `test_metin2_port.gd`); positive
+    control `MobDB` matched `project.godot:26` and `actor_instance.gd`; negative control
+    `ZZQX_NONEXISTENT_AUTOLOAD` matched 0.
+  - Wired `World3D` (`ActorInstance`, `Metin2Camera`, `MapOutdoor`, `CollisionWorld`,
+    `EffectManager`) exclusively through `CPythonCharacterManager`, `CPythonPlayer`,
+    `CPythonPlayerEventHandler`, `CPythonBackground`, and `CInstanceBase`. Added
+    `godot_client/engine/gamelib/game_util.gd` and
+    `godot_client/engine/userinterface/c_python_player_event_handler.gd`.
+  - Updated `test_metin2_port.gd` (51/51 passing), `test_engine_parity.gd` /
+    `engine_parity_runner.gd`, and `test_chr_chrmgr.gd` to test the single-stack engine cleanly and
+    unified `CInstanceBase.Metin2ToGodotPos` (`+Z = +PixelY`, matching `MapOutdoor`/`TerrainChunk`,
+    while `areadata.txt` and `CPythonBackground::GetPickingPoint` keep DirectX render-space `-py`
+    negated back to `+py` in `CPythonPlayer::__GetPickedGroundPos`, matching `PythonPlayer.cpp:82`).
+- **Rewrite bug fixed on the Rust server (`EAffectBits` off-by-one vs `server/server/game/affect.h:206-275`):**
+  - Live `/invisible` testing against the real Godot client revealed that the Rewrite encoded
+    `AFF_INVISIBILITY = 3` (bit 2, `AFF_SPAWN`!) instead of legacy's `2` (`AFF_NONE = 0`,
+    `AFF_YMIR = 1`, `AFF_INVISIBILITY = 2` in `server/server/game/affect.h:206-212`, matching
+    `client/source/UserInterface/InstanceBase.h:101-103`).
+  - Full audit against `server/server/game/affect.h:206-275` (with `prodomodefines.h` flags
+    `ENABLE_TOP_PLAYERS_EFFECT`, `__MELEY_LAIR_DUNGEON__`, `__SHIP_DEFENSE__`) found and fixed 23
+    off-by-one constants across `crates/prodomo/src/loading_phase.rs` and
+    `crates/prodomo/src/game_state/{affect,death,fight,mob_strike,pc_skill,ship}.rs`:
+    `AFF_INVISIBILITY` (`3 -> 2`), `AFF_POISON` (`5 -> 4`), `AFF_SLOW` (`6 -> 5`),
+    `AFF_STUN` (`7 -> 6`), `AFF_MOV_SPEED_POTION` (`13 -> 12`), `AFF_ATT_SPEED_POTION` (`14 -> 13`,
+    previously colliding with `AFF_FISH_MIND = 14`), `AFF_FIRE` (`30 -> 29`), `AFF_POLYMORPH`
+    (`36 -> 35`), `AFF_WAR_FLAG1..3` (`37..39 -> 36..38`), `AFF_PLAYER_TOP_1..3` (`44..46 -> 43..45`),
+    `AFF_STATUE1..4` (`47..50 -> 46..49`), and `AFF_DEFENSE_WAVE_LASER` (`51 -> 50`, with
+    `AFF_BITS_MAX = 51` range-checked in `flags_of`).
+  - Derived `AFF_POISON_WORD`, `AFF_SLOW_WORD`, and `AFF_STUN_WORD` directly as `1 << (AFF_* - 1)`
+    so `death.rs`, `fight.rs`, and `mob_strike.rs` can never drift from `loading_phase.rs`, and
+    added unit test `eaffect_bits_match_legacy_affect_h` pinning all values against `affect.h`.
+  - Updated self-confirming `crates/prodomo/tests/parity.rs` assertions that had encoded the wrong
+    bits (including `a_gm_lists_affects` at line 32535 and the doc comment at line 32552). This is a
+    Rewrite bug fix restoring parity with legacy, not a legacy Defect or Divergence.
+- **Live G4/G5/G6 Rust-server E2E suites and client bugs fixed during live play-through:**
+  - Hardened `tools/live_e2e_gate.sh` to build `prodomo` incrementally at `/src/target`, provision GM
+    accounts via `prodomo gm`, and drive 5 live headless Godot suites against the real Rust server:
+    `test_net_intro.gd`, `test_intro.gd`, `test_live_e2e.gd`, `test_live_g45_gameplay.gd`, and
+    `test_live_g6_world3d.gd`.
+  - Fixed real client bugs surfaced by live gameplay against the Rust server:
+    - `c_python_network_stream_phase_game.gd`: fixed `RecvGuild` `GUILD_SUBHEADER_GC_SKILL_INFO`
+      framing to read the exact 18 payload bytes (`G/guild.cpp:1429` sends `size=22` with 21 wire
+      bytes, which the Reference client reads field-by-field without desyncing the stream), fixed
+      `CallPhaseWndObj` `WeakRef` unwrapping so all `CHAT_TYPE_COMMAND` server commands
+      (`ShowMeSafeboxPassword`, `ShowMeMallPassword`, etc.) dispatch to `GameWindow`, and fixed
+      `RecvChangeSkillGroupPacket` (`NEW_ClearSkillData` + `__RefreshCharacterWindow`).
+    - `c_python_player.gd`: unified `INVENTORY`/`EQUIPMENT` slot storage (`EQUIPMENT_SLOT_START = 180`),
+      ported `SetGold`/`GetGold` (`ENABLE_REMOVE_LIMIT_GOLD`), `GetGuildID`/`GetGuildName` fallback
+      through main actor + `CPythonGuild`, `NEW_SetMouseState`/`NEW_SetMouseSmartState` click picking,
+      and `.msa` `mapHitPosition` combat swing hit detection.
+    - `c_python_background.gd` & `c_instance_base.gd`: fixed `Camera3D` lookup (`get("camera")`),
+      live heightfield ray-march in `GetPickingPoint()`, `.msm` defending-sphere ray intersection
+      for 3D NPC clicking, and live `DamageQueue`/`SetAffectFlagContainer`/polymorph sync.
+    - `c_python_guild.gd`, `c_python_minimap.gd`, `c_flying_manager.gd`, `slot_window.gd`,
+      `inventory_window.gd`, `character_window.gd`, `window.gd`, `quest_dialog.gd`, `interface.gd`,
+      `ui.gd`, `mouseModule.gd`, `localeInfo.gd`, `uiScriptLocale.gd`, `locale_service.gd`,
+      `vfs.gd`, `item_db.gd`: fixed guild member/grade/exp updates, `RegisterAtlasWindow`/
+      `RegisterGuildArea`, `CreateIndexedFly`, `SlotWindow` empty-slot hover dispatch,
+      `InventoryWindow` `LockBoardSlots`/`RefreshMarkSlots`/`RefreshVisibleCostume`, `WeakRef`
+      `parentWindow` teardown, and `locale.cfg` early-load ordering.
+- **macOS `.app` bundle rebuild and isolated verification:**
+  - Built `.tmp/bundle/Metin2 Prodomo 5.3.app` via `godot_client/build_macos_app.sh` (universal
+    Godot binary `x86_64`+`arm64`; Apple Silicon `arm64`-only `libmetin2_native.macos.dylib`
+    statically linking `libsodium` with only system `libz.1`/`libc++.1`/`libSystem.B` dynamic deps,
+    verified by `lipo -archs`, `otool -L`, and `file` — Homebrew `libsodium` has no `x86_64` slice
+    on this Apple Silicon host), verified `codesign --verify --deep --strict` (`valid on disk / satisfies
+    its Designated Requirement`), booted headless from isolated `cwd=/tmp` (VFS loaded 70,533 modern
+    assets from `Contents/Resources/assets/`, 7,303 items, 1,689 mobs, 114 skills, reached
+    `uiscript/LoginWindow.py`, `EXIT=0`), and removed `.tmp/bundle`.
+- **Client Parity promotion (strictly backed by direct `_check` assertions, ADR-0009 / `spec.md`):**
+  - Promoted 83 net rows (`531 -> 614` `ported`, `1,866 -> 1,783` `partial`, `39` `unused`, `0`
+    `missing`):
+    - `engine.md` (50): 45 `ported`, 3 `partial` (`engine.lib.buffers_shaders`, `engine.map.weather`,
+      `engine.events`), 2 `unused`, 0 `missing` (+38).
+    - `modules.md` (1,496): 274 `ported`, 1,222 `partial`, 0 `unused`, 0 `missing` (+8; also
+      repointed `mod.player.GetSkillLevel`, `GetItemIndex`, and `GetElk` to
+      `test_live_g45_gameplay.gd::_drive_live_g45`, which directly asserts them).
+    - `net-recv.md` (168): 34 `ported`, 134 `partial`, 0 `unused`, 0 `missing` (+12).
+    - `net-send.md` (147): 13 `ported`, 134 `partial`, 0 `unused`, 0 `missing` (+3).
+    - `ui-modules.md` (429): 105 `ported`, 290 `partial`, 34 `unused`, 0 `missing` (+22).
+    - `uiscript.md` (146): 143 `ported`, 0 `partial`, 3 `unused`, 0 `missing` (closed).
+
+Gate receipts:
+
+Host Godot gates (`tools/godot_gates.sh`, Godot 4.7.2.stable.official.ed1daf0bf):
+
+- First-run failure (recorded per `AGENTS.md`): `godot-chr_chrmgr` failed 1 check
+  (`3D bridge converts Metin2 (1500,2500,300) -> Godot (15.0, 3.0, -25.0)` — stale pre-cutover
+  `-Z` assertion after unifying `Metin2ToGodotPos` to `+Z = +PixelY`).
+- Final run after updating `test_chr_chrmgr.gd:668-671` to `+25.0`:
+  - `godot-import`: rc=0;
+  - `godot-scripts`: rc=0 (9s), `752 checked, 0 broken`;
+  - 30 suites (`chat_quest_event_modules`, `chr_chrmgr`, `commerce_social_systems_modules`,
+    `core_modules_parity`, `engine_parity`, `g5_commerce`, `g5_crafting_enhancements`,
+    `g5_prodomo_systems`, `g5_quests_events`, `g5_social`, `game_screen`, `grp_graphics`, `intro`,
+    `live_e2e`, `live_g45_gameplay`, `live_g6_world3d`, `module_calls`, `module_constants`,
+    `net_game`, `net_intro`, `net_phases_parity`, `player_item_skill`, `pm2v1_vectors`,
+    `prototype_boot`, `slot_window`, `ui_layouts`, `ui_module`, `uiscript_windows`,
+    `window_system`, `world_modules`): rc=0, `RESULT: 0 failed` each, 0 unexpected `SCRIPT ERROR`;
+  - `godot-metin2_port`: rc=0 (8s), `RESULT: 51 PASSED, 0 FAILED`;
+  - `godot-module_calls`: `606 files, 3635 ported, 0 not yet ported (0 functions), 2 latent defects,
+    31 through a local of a module's name`;
+  - `godot-left`: 0.
+
+Host Live E2E gate (`tools/live_e2e_gate.sh`, real Rust `prodomo` + `prodomo-pg18` + Godot 4.7.2):
+
+- `live-net_intro`: rc=0 (36s), `script_errors=0`, `RESULT: 0 failed`;
+- `live-intro`: rc=0 (29s), `script_errors=0`, `RESULT: 0 failed`;
+- `live-e2e_full`: rc=0 (22s), `script_errors=0`, `RESULT: 0 failed`;
+- `live-g45_gameplay`: rc=0 (55s), `script_errors=0`, `RESULT: 0 failed`;
+- `live-g6_world3d`: rc=0 (31s), `script_errors=0`, `RESULT: 0 failed` (including live
+  `GetPickingPoint` render `-py` + `CPythonPlayer.__GetPickedGroundPos` pixel `+py` round-trip);
+- `left_scratch_dbs=0`, `failed=0`.
+
+Rust gates (`tools/gates.sh` inside `rust:1.100.0-bookworm`, `cargo 1.100.0` / `rustc 1.100.0`):
+
+- First-run failure (recorded per `AGENTS.md`): `test-db` failed 1 of 5,816 tests
+  (`a_gm_lists_affects` at `crates/prodomo/tests/parity.rs:32535`, which still asserted the pre-fix
+  off-by-one flag `b"3"` instead of `b"2"` for `AFF_INVISIBILITY = 2`).
+- Final run after updating `a_gm_lists_affects`:
+  - `fmt`: rc=0 (2s);
+  - `build`: rc=0 (0s);
+  - `clippy`: rc=0 (3s);
+  - `test-nodb` (without `DATABASE_URL`): rc=0 (65s), `passed=5816 failed=0 ignored=0 targets=46`;
+  - `test-db` (with `DATABASE_URL=postgres://prodomo:prodomo-test@host.containers.internal:55432/prodomo`):
+    rc=0 (762s), `passed=5816 failed=0 ignored=0 targets=46`;
+  - `doctest`: rc=0 (3s);
+  - `doc`: rc=0 (2s);
+  - `temp-files: 0`, `servers: 0`, `cores: 0`, `allows: 132`, `scratch-dbs: 0` (checked on host via
+    `podman exec prodomo-pg18 psql`), `result: ok`.
+
+Parity: unchanged at 2,332 server rows (1,812 `ported`, 520 `unused`); 609 scenarios. Client
+Parity: 2,436 rows, 614 `ported`, 1,783 `partial`, 39 `unused`, 0 `missing`.

@@ -757,14 +757,47 @@ static func _parse_msa_loader(loader: TextFileLoader, msa_path: String, fallback
 	return result
 
 
+# GameLib/GameType.cpp:44-78 SHitData::Load (including mapHitPosition swept segments)
 static func _parse_hit_data_node(node: TextFileLoader.GroupNode) -> Dictionary:
 	var wlen_cm: float = node.get_float("weaponlength", 0.0)
+	var map_hit_pos: Array[Dictionary] = []
+	var hp_grp: TextFileLoader.GroupNode = node.get_child("hitposition")
+	if hp_grp != null:
+		for k_raw in hp_grp.props.keys():
+			var k_str: String = str(k_raw)
+			if k_str == "__lines__" or not k_str.is_valid_float():
+				continue
+			var t: float = float(k_str)
+			var vals: Variant = hp_grp.props[k_raw]
+			if vals is Array and (vals as Array).size() >= 6:
+				var arr: Array = vals as Array
+				if arr[0] is Array:
+					continue
+				map_hit_pos.append({
+					"time": t,
+					"last_pos": Vector3(float(arr[0]), float(arr[1]), float(arr[2])),
+					"pos": Vector3(float(arr[3]), float(arr[4]), float(arr[5])),
+				})
+	elif node.props.has("hitposition"):
+		var tv: Variant = node.props["hitposition"]
+		if tv is Array:
+			var arr2: Array = tv as Array
+			var idx := 0
+			while idx + 6 < arr2.size():
+				map_hit_pos.append({
+					"time": float(arr2[idx]),
+					"last_pos": Vector3(float(arr2[idx + 1]), float(arr2[idx + 2]), float(arr2[idx + 3])),
+					"pos": Vector3(float(arr2[idx + 4]), float(arr2[idx + 5]), float(arr2[idx + 6])),
+				})
+				idx += 7
+	map_hit_pos.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["time"]) < float(b["time"]))
 	return {
 		"attacking_start_time": node.get_float("attackingstarttime", 0.0),
 		"attacking_end_time": node.get_float("attackingendtime", 0.0),
 		"attacking_bone": node.get_string("attackingbone", ""),
 		"weapon_length": wlen_cm,
 		"weapon_length_m": wlen_cm * 0.01,
+		"map_hit_position": map_hit_pos,
 	}
 
 
@@ -875,6 +908,8 @@ func resolve_mob_data(vnum: int) -> Dictionary:
 	var msm_path: String = str(paths.get("msm", ""))
 	var model_path: String = str(paths.get("gr2", ""))
 	var skins: Dictionary = {}
+	var body_spheres: Array = []
+	var defending_spheres: Array = []
 
 	if not msm_path.is_empty():
 		var msm_parsed: Dictionary = _parse_msm_file(msm_path, dir_path)
@@ -888,6 +923,8 @@ func resolve_mob_data(vnum: int) -> Dictionary:
 			if not sm.is_empty() and VFS.file_exists(sm):
 				model_path = sm
 			skins = s0.get("skins", {})
+		body_spheres = msm_parsed.get("body_spheres", [])
+		defending_spheres = msm_parsed.get("defending_spheres", [])
 
 	var mob_mots: Dictionary = _resolve_mob_motions_and_msas(dir_path)
 	var result: Dictionary = {
@@ -895,12 +932,28 @@ func resolve_mob_data(vnum: int) -> Dictionary:
 		"msm": msm_path,
 		"model_path": model_path,
 		"skins": skins,
+		"body_spheres": body_spheres,
+		"defending_spheres": defending_spheres,
 		"motions": mob_mots.get("motions", {}),
 		"motion_msas": mob_mots.get("motion_msas", {}),
 	}
 	_mob_cache[vnum] = result
 	return result
 
+
+# GameLib/ActorInstanceAttach.cpp:336 CRaceData::GetAttachingDataPointer (BODY=1, DEFENDING=3)
+func resolve_attaching_collision_spheres(race_vnum: int) -> Dictionary:
+	if race_vnum >= 0 and race_vnum < 8:
+		var msm: Dictionary = get_pc_msm_data(race_vnum)
+		return {
+			"body": msm.get("body_spheres", []),
+			"defending": msm.get("defending_spheres", []),
+		}
+	var md: Dictionary = resolve_mob_data(race_vnum)
+	return {
+		"body": md.get("body_spheres", []),
+		"defending": md.get("defending_spheres", []),
+	}
 
 func resolve_mob_motion_path(vnum: int, motion_key: String) -> String:
 	var data: Dictionary = resolve_mob_data(vnum)
@@ -983,12 +1036,42 @@ func _parse_msm_file(msm_path: String, fallback_folder: String) -> Dictionary:
 				"model": model_full,
 				"skins": skins,
 			}
+	# GameLib/RaceDataFile.cpp + GameType.h:105-111 AttachingData (COLLISION_TYPE_BODY=1, DEFENDING=3)
+	var body_spheres: Array = []
+	var defending_spheres: Array = []
+	var att_grp: TextFileLoader.GroupNode = loader.root.get_child("attachingdata")
+	if att_grp != null:
+		for ac in att_grp.children:
+			if ac.get_int("attachingdatatype", 0) != 1:
+				continue
+			var ctype: int = ac.get_int("collisiontype", 0)
+			if ctype != 1 and ctype != 3:
+				continue
+			var is_att: bool = ac.get_int("isattaching", 0) != 0
+			var bone_name: String = ac.get_string("attachingbonename", "")
+			for sc in ac.children:
+				if not sc.name.begins_with("spheredata"):
+					continue
+				var r: float = sc.get_float("radius", 0.0)
+				if r <= 0.0:
+					continue
+				var entry: Dictionary = {
+					"radius": r,
+					"position": sc.get_vec3("position", Vector3.ZERO),
+					"is_attaching": is_att,
+					"bone_name": bone_name,
+				}
+				if ctype == 1:
+					body_spheres.append(entry)
+				elif ctype == 3:
+					defending_spheres.append(entry)
 	return {
 		"base_model": base_model,
 		"shapes": shapes,
 		"hairs": hairs,
+		"body_spheres": body_spheres,
+		"defending_spheres": defending_spheres,
 	}
-
 
 func _extract_skin_overrides(node: TextFileLoader.GroupNode, base_dir: String) -> Dictionary:
 	var skins: Dictionary = {}

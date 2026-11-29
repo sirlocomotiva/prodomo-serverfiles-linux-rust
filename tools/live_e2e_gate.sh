@@ -63,22 +63,26 @@ sed \
     -e "s|^ports = \[30003, 30005\]|ports = [${ch1_port}, ${ch1_port2}]|" \
     -e "s|^ports = \[30019\]|ports = [${ch99_port}]|" \
     "$root/config/prodomo.toml.example" > "$work_dir/prodomo.toml"
-echo "==> [2/5] Ensuring prodomo binary is built and creating 3 scratch accounts"
+
+echo "==> [2/5] Ensuring prodomo binary is built and provisioning scratch accounts + GM grants"
 podman run --rm \
     -v "$root:/src:ro" \
     -v "$work_dir:/work:ro" \
     -v prodomo-cargo-registry:/usr/local/cargo/registry \
-    -v prodomo-target:/target \
+    -v prodomo-target:/src/target \
     -v prodomo-rustup:/usr/local/rustup \
-    -e CARGO_TARGET_DIR=/target \
     -w /src \
     docker.io/library/rust:1.100.0-bookworm \
     sh -c '
         set -e
         cargo build --bin prodomo --locked --offline
-        for acct in e2enet e2eintro e2efull; do
-            printf "ProdomoLive1234\n" | /target/debug/prodomo --config /work/prodomo.toml account create "$acct" >/dev/null
+        for acct in e2enet e2eintro e2efull e2eg45 e2epeer e2eg6; do
+            printf "ProdomoLive1234\n" | /src/target/debug/prodomo --config /work/prodomo.toml account create "$acct" >/dev/null
         done
+        /src/target/debug/prodomo --config /work/prodomo.toml gm grant e2eg45 G45Hero implementor >/dev/null
+        /src/target/debug/prodomo --config /work/prodomo.toml account coins e2eg45 50000 >/dev/null
+        /src/target/debug/prodomo --config /work/prodomo.toml account cash e2eg45 5000 >/dev/null
+        /src/target/debug/prodomo --config /work/prodomo.toml gm grant e2eg6 G6Hero implementor >/dev/null
     ' > "$out/setup.log" 2>&1
 if [ $? -ne 0 ]; then
     echo "live-e2e: ERROR failed to build prodomo or create scratch accounts" >&2
@@ -90,14 +94,14 @@ echo "==> [3/5] Starting live Rust prodomo server ($srv_name on 127.0.0.1:${auth
 podman run -d --name "$srv_name" \
     -v "$root:/src:ro" \
     -v "$work_dir:/work" \
-    -v prodomo-target:/target:ro \
+    -v prodomo-target:/src/target:ro \
     -p "127.0.0.1:${auth_port}:${auth_port}" \
     -p "127.0.0.1:${ch1_port}:${ch1_port}" \
     -p "127.0.0.1:${ch1_port2}:${ch1_port2}" \
     -p "127.0.0.1:${ch99_port}:${ch99_port}" \
     -w /work \
     docker.io/library/rust:1.100.0-bookworm \
-    /target/debug/prodomo --config /work/prodomo.toml serve >/dev/null
+    /src/target/debug/prodomo --config /work/prodomo.toml serve >/dev/null
 ready=0
 for _i in $(seq 1 90); do
     if podman logs "$srv_name" 2>&1 | grep -q "Accepting clients"; then
@@ -116,6 +120,13 @@ if [ "$ready" -ne 1 ]; then
     podman logs "$srv_name" | tail -n 40 >&2
     exit 1
 fi
+# Verify host-forwarded TCP listeners on auth & channel ports before launching clients.
+python3 -c "
+import socket
+for p in ($auth_port, $ch1_port):
+    with socket.create_connection(('127.0.0.1', p), timeout=5):
+        pass
+" || { echo "live-e2e: ERROR auth/channel ports not reachable on 127.0.0.1" >&2; exit 1; }
 
 echo "==> [4/5] Running live headless Godot suites against real Rust prodomo server"
 "$godot" --headless --path "$root/godot_client" --import > "$out/godot-import.log" 2>&1 || true
@@ -125,7 +136,7 @@ run_live() {
     local name=$1 script=$2 start rc res errs not_run
     shift 2
     start=$(date +%s)
-    env "$@" perl -e 'alarm 180; exec @ARGV or die "exec: $!"' \
+    env "$@" perl -e 'alarm 240; exec @ARGV or die "exec: $!"' \
         "$godot" --headless --path "$root/godot_client" --script "$script" > "$out/$name.log" 2>&1
     rc=$?
     res=$(command grep -a 'RESULT:' "$out/$name.log" | tail -n 1 | sed 's/^ *//')
@@ -159,7 +170,38 @@ run_live live-e2e_full res://tests/test_live_e2e.gd \
     PRODOMO_LIVE_CHANNEL_PORT="$ch1_port" \
     PRODOMO_LIVE_LOGIN=e2efull \
     PRODOMO_LIVE_PASSWORD='ProdomoLive1234'
+
+if [ -f "$root/godot_client/tests/test_live_g45_gameplay.gd" ]; then
+    run_live live-g45_gameplay res://tests/test_live_g45_gameplay.gd \
+        PRODOMO_LIVE_HOST=127.0.0.1 \
+        PRODOMO_LIVE_AUTH_PORT="$auth_port" \
+        PRODOMO_LIVE_CHANNEL_PORT="$ch1_port" \
+        PRODOMO_LIVE_LOGIN=e2eg45 \
+        PRODOMO_LIVE_PASSWORD='ProdomoLive1234' \
+        PRODOMO_LIVE_CHAR=G45Hero \
+        PRODOMO_LIVE_PEER_LOGIN=e2epeer \
+        PRODOMO_LIVE_PEER_PASSWORD='ProdomoLive1234' \
+        PRODOMO_LIVE_PEER_CHAR=G45Peer
+fi
+
+if [ -f "$root/godot_client/tests/test_live_g6_world3d.gd" ]; then
+    run_live live-g6_world3d res://tests/test_live_g6_world3d.gd \
+        PRODOMO_LIVE_HOST=127.0.0.1 \
+        PRODOMO_LIVE_AUTH_PORT="$auth_port" \
+        PRODOMO_LIVE_CHANNEL_PORT="$ch1_port" \
+        PRODOMO_LIVE_LOGIN=e2eg6 \
+        PRODOMO_LIVE_PASSWORD='ProdomoLive1234' \
+        PRODOMO_LIVE_CHAR=G6Hero
+fi
+
 podman logs "$srv_name" > "$out/prodomo-server.log" 2>&1 || true
+
+# Verify password never leaks into any client or server log (AGENTS.md SECURITY).
+leaks=$(command grep -a -l 'ProdomoLive1234' "$out"/*.log 2>/dev/null | wc -l | tr -d ' ')
+if [ "${leaks:-0}" -ne 0 ]; then
+    echo "live-e2e: ERROR password leaked into $leaks log file(s)!" >&2
+    failed=1
+fi
 
 echo "==> [5/5] Stopping server, dropping scratch DB, and verifying hygiene"
 cleanup

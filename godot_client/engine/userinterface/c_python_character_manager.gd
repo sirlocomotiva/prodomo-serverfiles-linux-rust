@@ -175,7 +175,9 @@ var m_kGuildNameMap: Dictionary = {}               # int(guild_id) -> String
 # 3D Scene Bridge
 var m_pkSceneRoot: Node3D = null
 var m_pkRaceManager: Variant = null
-
+var m_pkMapOutdoor: Node3D = null
+var m_pkCollisionWorld: Node = null
+var m_pkEffectManager: Node3D = null
 
 static func Instance() -> CPythonCharacterManager:
 	if ms_singleton == null:
@@ -210,11 +212,45 @@ func SetSceneRoot(parent_3d: Node3D) -> void:
 				inst._SyncActorNodeFull()
 
 
+func SetWorldBindings(map_outdoor: Node3D, collision_world: Node, effect_manager: Node3D) -> void:
+	m_pkMapOutdoor = map_outdoor
+	m_pkCollisionWorld = collision_world
+	m_pkEffectManager = effect_manager
+	for inst_v: Variant in m_kAliveInstMap.values():
+		var inst: CInstanceBase = inst_v as CInstanceBase
+		if inst != null:
+			var node: Node3D = inst.GetActorNode()
+			if node != null and is_instance_valid(node):
+				if m_pkMapOutdoor != null and node.has_method("set_map_outdoor"):
+					node.call("set_map_outdoor", m_pkMapOutdoor)
+				if m_pkCollisionWorld != null and node.has_method("set_collision_world"):
+					node.call("set_collision_world", m_pkCollisionWorld)
+				if m_pkEffectManager != null and node.has_method("set_effect_manager"):
+					node.call("set_effect_manager", m_pkEffectManager)
+
+
+func GetMapOutdoor() -> Node3D:
+	if m_pkMapOutdoor != null and not is_instance_valid(m_pkMapOutdoor):
+		m_pkMapOutdoor = null
+	return m_pkMapOutdoor
+
+
+func GetCollisionWorld() -> Node:
+	if m_pkCollisionWorld != null and not is_instance_valid(m_pkCollisionWorld):
+		m_pkCollisionWorld = null
+	return m_pkCollisionWorld
+
+
+func GetEffectManager() -> Node3D:
+	if m_pkEffectManager != null and not is_instance_valid(m_pkEffectManager):
+		m_pkEffectManager = null
+	return m_pkEffectManager
+
+
 func GetSceneRoot() -> Node3D:
 	if m_pkSceneRoot != null and not is_instance_valid(m_pkSceneRoot):
 		m_pkSceneRoot = null
 	return m_pkSceneRoot
-
 
 func GetRaceManager() -> Variant:
 	if m_pkRaceManager == null and m_pkSceneRoot != null:

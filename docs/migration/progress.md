@@ -6,21 +6,22 @@ file is rewritten after every section and goes into the section's commit.
 
 ## Where it stands
 
-- The last section is **ledger 751**. Packages A–D are closed; Package E (the owner's play test)
-  waits on the owner. **Package G** (the Godot client, ADR-0009, ADR-0010, ADR-0011) has completed
-  the full pure-GDScript port, cutover (`scenes/main.tscn`), live Rust server E2E gate
-  (`tools/live_e2e_gate.sh`), and macOS `.app` bundle verification: G1 (746, 747), G2 (748),
-  G3 (749–751), G4/G5/G6 implementation and cutover (751) are done, with **0 `missing` rows**
-  remaining across all 2,436 Client Parity rows. Next: per-system live Rust server play-through
-  assertions to promote the remaining `partial` Client Parity rows to `ported`, and **G7** (the
-  owner's play test).
+- The last section is **ledger 752**. Packages A–D are closed; Package E (the owner's play test)
+  waits on the owner. **Package G** (the Godot client, ADR-0009, ADR-0010, ADR-0011) completed the
+  single-stack 3D engine cutover (deleting legacy `NetClient`, `PlayerState`, `ProdomoSystems`,
+  `ActorManager`, `scripts/net/`, and `test_live_rust_server.gd`), added live G4/G5/G6 Rust-server
+  E2E suites (`test_live_g45_gameplay.gd`, `test_live_g6_world3d.gd`) in `tools/live_e2e_gate.sh`,
+  fixed 23 off-by-one `EAffectBits` constants in the Rust server (`affect.h:206-275`), and verified
+  the codesigned macOS `.app` bundle from `/tmp`. **0 `missing` rows** remain across all 2,436
+  Client Parity rows. Next: per-system live multi-client/endgame assertions to close remaining
+  `partial` Client Parity rows, and **G7** (the owner's play test).
 - Godot client conventions: `godot_client/PORTING.md` (updated for ADR-0011 pure GDScript). Gates:
-  `tools/godot_gates.sh` (all 28 offline suites + script compile check + 0 unexpected `SCRIPT ERROR`
-  gate) and `tools/live_e2e_gate.sh` (live Rust `prodomo` + scratch Postgres 18 + headless Godot
-  `test_net_intro`, `test_intro`, `test_live_e2e`) on the host (Godot 4.7.2 at
-  `/Applications/Godot.app`).
-- Parity: 1,812 `ported`, 520 `unused`, 0 open, of 2,332 server rows. Client Parity: 531 `ported`,
-  1,866 `partial`, 39 `unused`, 0 `missing`, of 2,436.
+  `tools/godot_gates.sh` (all 31 offline suites + script compile check + 0 unexpected `SCRIPT ERROR`
+  gate) and `tools/live_e2e_gate.sh` (live Rust `prodomo` + scratch Postgres 18 + 5 headless Godot
+  suites: `test_net_intro`, `test_intro`, `test_live_e2e`, `test_live_g45_gameplay`,
+  `test_live_g6_world3d`) on the host (Godot 4.7.2 at `/Applications/Godot.app`).
+- Parity: 1,812 `ported`, 520 `unused`, 0 open, of 2,332 server rows. Client Parity: 614 `ported`,
+  1,783 `partial`, 39 `unused`, 0 `missing`, of 2,436.
 - `AGENTS.md` ("WORKSPACE") has the map of everything outside the crates; "TEST HYGIENE" has the
   rules a test and a session follow so nothing is left behind; "SCENARIO TIMING" has the rules
   that keep a scenario passing in a full run.
@@ -70,4 +71,4 @@ file is rewritten after every section and goes into the section's commit.
 
 ## Left running or uncommitted
 
-Nothing is left running. Ledger 751 is committed and pushed.
+Nothing is left running. Ledger 752 is committed and pushed.

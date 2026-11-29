@@ -44,7 +44,6 @@ static func LocaleService_LoadConfig(fileName: String) -> void:
 	else:
 		var vfs := _vfs()
 		if vfs == null:
-			push_error("LocaleService_LoadConfig: the VFS autoload is not running")
 			return
 		_loaded = true
 		if vfs.call("file_exists", szMultiLocale):
@@ -104,8 +103,10 @@ static func _vfs() -> Object:
 	var tree := Engine.get_main_loop() as SceneTree
 	if tree == null or tree.root == null:
 		return null
-	return tree.root.get_node_or_null("VFS")
-
+	var vfs: Node = tree.root.get_node_or_null("VFS")
+	if vfs == null or not bool(vfs.get("is_ready")):
+		return null
+	return vfs
 
 # --- The player, item and skill port (G4). ---------------------------------------------------
 

@@ -92,7 +92,9 @@ func _init(layer = "UI"):
 func _notification(what: int) -> void:
 	if what != NOTIFICATION_PREDELETE:
 		return
-	wndMgr.Destroy(hWnd)
+	if hWnd != null:
+		wndMgr.Destroy(hWnd)
+		hWnd = null
 
 # ui.py:150 Window.SetRenderingRect
 func SetRenderingRect(left, top, right, bottom):
@@ -205,7 +207,8 @@ func Show():
 
 # ui.py:239 Window.Hide
 func Hide():
-	wndMgr.Hide(self.hWnd)
+	if self.hWnd != null:
+		wndMgr.Hide(self.hWnd)
 
 # ui.py:242 Window.SetClippingMaskRect
 func SetClippingMaskRect(left, top, right, bottom):

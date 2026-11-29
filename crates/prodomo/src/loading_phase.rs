@@ -395,71 +395,72 @@ pub const AFFECT_PLAYER_TOP_2: u32 = 322;
 /// `AFFECT_PLAYER_TOP_3` (`G/affect.h:147`).
 pub const AFFECT_PLAYER_TOP_3: u32 = 323;
 
-/// `AFF_PLAYER_TOP_1` (`G/affect.h:262`), numbered from 1: the bit the first
+/// `AFF_PLAYER_TOP_1` (`G/affect.h:260`), numbered from 1: the bit the first
 /// top-player affect sets on its carrier.
-pub const AFF_PLAYER_TOP_1: u32 = 44;
+pub const AFF_PLAYER_TOP_1: u32 = 43;
 
-/// `AFF_PLAYER_TOP_2` (`G/affect.h:263`), numbered from 1.
-pub const AFF_PLAYER_TOP_2: u32 = 45;
+/// `AFF_PLAYER_TOP_2` (`G/affect.h:261`), numbered from 1.
+pub const AFF_PLAYER_TOP_2: u32 = 44;
 
-/// `AFF_PLAYER_TOP_3` (`G/affect.h:264`), numbered from 1.
-pub const AFF_PLAYER_TOP_3: u32 = 46;
+/// `AFF_PLAYER_TOP_3` (`G/affect.h:262`), numbered from 1.
+pub const AFF_PLAYER_TOP_3: u32 = 45;
 
 /// `AFFECT_STATUE` (`G/affect.h:187`): Meley's statues carry one row, whose flag
 /// climbs `AFF_STATUE1` to `AFF_STATUE4` through the steps.
 pub const AFFECT_STATUE: u32 = 700;
 
 /// `AFF_STATUE1` (`G/affect.h:265`), numbered from 1.
-pub const AFF_STATUE1: u32 = 47;
+pub const AFF_STATUE1: u32 = 46;
 
 /// `AFF_STATUE2` (`G/affect.h:266`), numbered from 1.
-pub const AFF_STATUE2: u32 = 48;
+pub const AFF_STATUE2: u32 = 47;
 
 /// `AFF_STATUE3` (`G/affect.h:267`), numbered from 1.
-pub const AFF_STATUE3: u32 = 49;
+pub const AFF_STATUE3: u32 = 48;
 
 /// `AFF_STATUE4` (`G/affect.h:268`), numbered from 1.
-pub const AFF_STATUE4: u32 = 50;
+pub const AFF_STATUE4: u32 = 49;
 
+/// `AFF_DEFENSE_WAVE_LASER` (`G/affect.h:272`), numbered from 1.
+pub const AFF_DEFENSE_WAVE_LASER: u32 = 50;
 /// `INFINITE_AFFECT_DURATION` (`G/affect.h:289`) as the 32-bit `long` the legacy's
 /// `AddAffect` takes: sixty years of seconds, which the word holds as 1,471,228,928.
 pub const INFINITE_AFFECT_DURATION: i32 = 1_471_228_928;
 
 /// `AFF_WAR_FLAG1` (`G/affect.h:251`), numbered from 1: the bit the first team's flag
 /// sets on its carrier.
-pub const AFF_WAR_FLAG1: u32 = 37;
+pub const AFF_WAR_FLAG1: u32 = 36;
 
 /// `AFF_WAR_FLAG2` (`G/affect.h:252`), numbered from 1: the bit the other team's flag
 /// sets on its carrier.
-pub const AFF_WAR_FLAG2: u32 = 38;
+pub const AFF_WAR_FLAG2: u32 = 37;
 
 /// `AFF_WAR_FLAG3` (`G/affect.h:253`), numbered from 1: the bit the third flag sets on
 /// its carrier. The legacy's flag wars own two flags, and the third bit is only ever
 /// read (`G/char_state.cpp:62`).
-pub const AFF_WAR_FLAG3: u32 = 39;
+pub const AFF_WAR_FLAG3: u32 = 38;
 
-/// `AFF_INVISIBILITY` (`G/affect.h:210`), numbered from 1 as
-/// `game_state::affect::flags_of` reads it.
-pub const AFF_INVISIBILITY: u32 = 3;
+/// `AFF_INVISIBILITY` (`G/affect.h:211`), numbered from 1 as
+/// `game_state::affect::flags_of` reads it (`TAffectFlag::Set` writes bit `flag - 1` = 1).
+pub const AFF_INVISIBILITY: u32 = 2;
 
 /// `AFF_POISON` (`G/affect.h:214`), numbered from 1 as `game_state::affect::flags_of` reads it.
-pub const AFF_POISON: u32 = 5;
+pub const AFF_POISON: u32 = 4;
 
 /// `AFF_SLOW` (`G/affect.h:215`), numbered from 1.
-pub const AFF_SLOW: u32 = 6;
+pub const AFF_SLOW: u32 = 5;
 
 /// `AFF_STUN` (`G/affect.h:216`), numbered from 1.
-pub const AFF_STUN: u32 = 7;
+pub const AFF_STUN: u32 = 6;
 
 /// `AFF_MOV_SPEED_POTION` (`G/affect.h:225`), numbered from 1.
-pub const AFF_MOV_SPEED_POTION: u32 = 13;
+pub const AFF_MOV_SPEED_POTION: u32 = 12;
 
 /// `AFF_ATT_SPEED_POTION` (`G/affect.h:226`), numbered from 1.
-pub const AFF_ATT_SPEED_POTION: u32 = 14;
+pub const AFF_ATT_SPEED_POTION: u32 = 13;
 
 /// `AFF_FISH_MIND` (`G/affect.h:228`), numbered from 1.
 pub const AFF_FISH_MIND: u32 = 14;
-
 /// `AFF_BITS_MAX` (`G/affect.h:275`): 43 plain bits, 3 top-player bits, 4 statue bits
 /// and the laser bit, all gated on (`G/prodomodefines.h:38`, `:43-50`, `:125`).
 pub const AFF_BITS_MAX: u32 = 51;
@@ -470,7 +471,7 @@ pub const AFF_SPAWN: u32 = 3;
 
 /// `AFF_POLYMORPH` (`G/affect.h:250`), numbered from 1: the bit the polymorph
 /// affect holds.
-pub const AFF_POLYMORPH: u32 = 36;
+pub const AFF_POLYMORPH: u32 = 35;
 /// `AFF_JEONGWIHON` (`G/affect.h:230`), numbered from 1 (230f).
 pub const AFF_JEONGWIHON: u32 = 15;
 /// `AFF_GEOMGYEONG` (`G/affect.h:231`), numbered from 1 (230f).
@@ -3564,6 +3565,63 @@ mod tests {
                 entering_position(Some(&cells), &atlas, 235, empire, (0, 0)),
                 EnteringPosition::Kept
             );
+        }
+    }
+
+    /// Pins every `AFF_*` constant against the exact 1-based ordinal in
+    /// `server/server/game/affect.h` (`EAffectBits`, lines 206-276) and its
+    /// client bit index (`flag - 1`) in `client/source/UserInterface/InstanceBase.h`.
+    #[test]
+    fn affect_flag_ordinals_match_legacy_affect_h_enum() {
+        let expected: &[(u32, u32, &str)] = &[
+            (
+                AFF_INVISIBILITY,
+                2,
+                "AFF_INVISIBILITY -> bit 1 (AFFECT_INVISIBILITY)",
+            ),
+            (AFF_SPAWN, 3, "AFF_SPAWN -> bit 2 (AFFECT_SPAWN)"),
+            (AFF_POISON, 4, "AFF_POISON -> bit 3 (AFFECT_POISON)"),
+            (AFF_SLOW, 5, "AFF_SLOW -> bit 4 (AFFECT_SLOW)"),
+            (AFF_STUN, 6, "AFF_STUN -> bit 5 (AFFECT_STUN)"),
+            (AFF_MOV_SPEED_POTION, 12, "AFF_MOV_SPEED_POTION -> bit 11"),
+            (AFF_ATT_SPEED_POTION, 13, "AFF_ATT_SPEED_POTION -> bit 12"),
+            (AFF_FISH_MIND, 14, "AFF_FISH_MIND -> bit 13"),
+            (AFF_JEONGWIHON, 15, "AFF_JEONGWIHON -> bit 14"),
+            (AFF_GEOMGYEONG, 16, "AFF_GEOMGYEONG -> bit 15"),
+            (AFF_CHEONGEUN, 17, "AFF_CHEONGEUN -> bit 16"),
+            (AFF_GYEONGGONG, 18, "AFF_GYEONGGONG -> bit 17"),
+            (AFF_EUNHYUNG, 19, "AFF_EUNHYUNG -> bit 18"),
+            (AFF_GWIGUM, 20, "AFF_GWIGUM -> bit 19"),
+            (AFF_TERROR, 21, "AFF_TERROR -> bit 20"),
+            (AFF_JUMAGAP, 22, "AFF_JUMAGAP -> bit 21"),
+            (AFF_HOSIN, 23, "AFF_HOSIN -> bit 22"),
+            (AFF_BOHO, 24, "AFF_BOHO -> bit 23"),
+            (AFF_KWAESOK, 25, "AFF_KWAESOK -> bit 24"),
+            (AFF_MANASHIELD, 26, "AFF_MANASHIELD -> bit 25"),
+            (AFF_REVIVE_INVISIBLE, 28, "AFF_REVIVE_INVISIBLE -> bit 27"),
+            (AFF_GICHEON, 30, "AFF_GICHEON -> bit 29"),
+            (AFF_JEUNGRYEOK, 31, "AFF_JEUNGRYEOK -> bit 30"),
+            (AFF_PABEOP, 33, "AFF_PABEOP -> bit 32"),
+            (AFF_POLYMORPH, 35, "AFF_POLYMORPH -> bit 34"),
+            (AFF_WAR_FLAG1, 36, "AFF_WAR_FLAG1 -> bit 35"),
+            (AFF_WAR_FLAG2, 37, "AFF_WAR_FLAG2 -> bit 36"),
+            (AFF_WAR_FLAG3, 38, "AFF_WAR_FLAG3 -> bit 37"),
+            (AFF_PLAYER_TOP_1, 43, "AFF_PLAYER_TOP_1 -> bit 42"),
+            (AFF_PLAYER_TOP_2, 44, "AFF_PLAYER_TOP_2 -> bit 43"),
+            (AFF_PLAYER_TOP_3, 45, "AFF_PLAYER_TOP_3 -> bit 44"),
+            (AFF_STATUE1, 46, "AFF_STATUE1 -> bit 45"),
+            (AFF_STATUE2, 47, "AFF_STATUE2 -> bit 46"),
+            (AFF_STATUE3, 48, "AFF_STATUE3 -> bit 47"),
+            (AFF_STATUE4, 49, "AFF_STATUE4 -> bit 48"),
+            (
+                AFF_DEFENSE_WAVE_LASER,
+                50,
+                "AFF_DEFENSE_WAVE_LASER -> bit 49",
+            ),
+            (AFF_BITS_MAX, 51, "AFF_BITS_MAX"),
+        ];
+        for &(actual, legacy, label) in expected {
+            assert_eq!(actual, legacy, "{label}");
         }
     }
 }

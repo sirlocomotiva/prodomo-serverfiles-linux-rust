@@ -1,7 +1,7 @@
 extends SceneTree
 ## Comprehensive Headless Engine Parity Suite (ADR-0009, docs/parity/client/engine.md).
 ## Defers loading engine_parity_runner.gd until SceneTree autoloads (VFS, ItemDB, AssetCache,
-## GameSettings, NetClient) are mounted so autoload-referencing 3D engine scripts compile cleanly.
+## GameSettings) are mounted so autoload-referencing 3D engine scripts compile cleanly.
 ##
 ## Run: Godot --headless --path godot_client --script res://tests/test_engine_parity.gd
 

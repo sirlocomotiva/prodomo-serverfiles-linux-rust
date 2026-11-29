@@ -197,9 +197,19 @@ func _load_or_cache_msf(c_szFileName: String) -> Dictionary:
 
 
 # FlyingObjectManager.cpp:171 CFlyingManager::CreateIndexedFly
-func CreateIndexedFly(iIndex: int, start_pos: Vector3, target_pos: Vector3, speed: float = -1.0) -> int:
+static func _ResolveFlyPos(arg: Variant) -> Vector3:
+	if arg is Vector3:
+		return arg as Vector3
+	if arg is Object and (arg as Object).has_method("NEW_GetPixelPosition"):
+		return (arg as Object).call("NEW_GetPixelPosition") as Vector3
+	return Vector3.ZERO
+
+
+func CreateIndexedFly(iIndex: int, start_arg: Variant, target_arg: Variant, speed: float = -1.0) -> int:
 	if not _indexed_fly_data.has(iIndex):
 		return 0
+	var start_pos: Vector3 = _ResolveFlyPos(start_arg)
+	var target_pos: Vector3 = _ResolveFlyPos(target_arg)
 	var info: Dictionary = _indexed_fly_data[iIndex]
 	var msf: Dictionary = info.get("msf", {})
 	var eff_speed: float = speed
@@ -245,8 +255,8 @@ func CreateIndexedFly(iIndex: int, start_pos: Vector3, target_pos: Vector3, spee
 		"alive": true,
 	})
 	if _effect_node != null and is_instance_valid(_effect_node):
-		var s_m := Vector3(start_pos.x * 0.01, start_pos.z * 0.01, -start_pos.y * 0.01)
-		var t_m := Vector3(target_pos.x * 0.01, target_pos.z * 0.01, -target_pos.y * 0.01)
+		var s_m := Vector3(start_pos.x * 0.01, start_pos.z * 0.01, start_pos.y * 0.01)
+		var t_m := Vector3(target_pos.x * 0.01, target_pos.z * 0.01, target_pos.y * 0.01)
 		if not msf.is_empty() and _effect_node.has_method("spawn_projectile_with_msf_data"):
 			_effect_node.call("spawn_projectile_with_msf_data", msf, s_m, t_m, Callable(), null, Color(1.0, 0.85, 0.35, 1.0))
 		elif _effect_node.has_method("spawn_projectile"):

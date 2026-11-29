@@ -471,7 +471,7 @@ func OnOverInEmptySlot(slotNumber):
 	if self.eventOnOverInEmptySlot:
 		self.eventOnOverInEmptySlot.call(slotNumber)
 	elif self.eventOverOutItem:
-		self.eventOverOutItem.call(slotNumber)
+		self.eventOverOutItem.call()
 
 # ui.py:3379 SlotWindow.SetOverOutEmptySlotEvent
 func SetOverOutEmptySlotEvent(event):
@@ -482,7 +482,7 @@ func OnOverOutEmptySlot(slotNumber):
 	if self.eventOnOverOutEmptySlot:
 		self.eventOnOverOutEmptySlot.call(slotNumber)
 	elif self.eventOverOutItem:
-		self.eventOverOutItem.call(slotNumber)
+		self.eventOverOutItem.call()
 
 # ui.py:3389 SlotWindow.SetPickedAreaRender (app.ENABLE_FISH_EVENT)
 func SetPickedAreaRender(flag):

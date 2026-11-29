@@ -275,8 +275,29 @@ func GetAtlasWindow() -> Variant:
 	return _atlas_window.get_ref()
 
 
-func RegisterGuildArea(dwGuildID: int, x1: float, y1: float, x2: float, y2: float) -> void:
+# PythonMiniMap.cpp:903 CPythonMiniMap::RegisterGuildArea(dwID, dwGuildID, sx, sy, width, height)
+# Also accepts the 5-arg (dwGuildID, x1, y1, x2, y2) form used by unit tests.
+func RegisterGuildArea(a0: int, a1: Variant, a2: float, a3: float, a4: float, a5: Variant = null) -> void:
+	var dwID: int = 0
+	var dwGuildID: int = a0
+	var x1: float = 0.0
+	var y1: float = 0.0
+	var x2: float = 0.0
+	var y2: float = 0.0
+	if a5 != null:
+		dwID = a0
+		dwGuildID = int(a1)
+		x1 = a2
+		y1 = a3
+		x2 = a2 + a4
+		y2 = a3 + float(a5)
+	else:
+		x1 = float(a1)
+		y1 = a2
+		x2 = a3
+		y2 = a4
 	_guild_areas.append({
+		"id": dwID,
 		"guild_id": dwGuildID,
 		"x1": minf(x1, x2),
 		"y1": minf(y1, y2),

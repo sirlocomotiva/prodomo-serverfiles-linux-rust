@@ -49,51 +49,57 @@ func _pump(msec: int) -> void:
 
 
 func _click(win: Object) -> void:
-	var rkApp := CPythonApplication.Instance()
-	if rkApp == null:
-		return
 	var p: Array = win.GetGlobalPosition()
 	var x: int = int(p[0]) + maxi(1, int(win.GetWidth()) / 3)
 	var y: int = int(p[1]) + maxi(1, int(win.GetHeight()) / 3)
+	var win_pt: Vector2 = root.get_final_transform() * Vector2(x, y)
 	var mm := InputEventMouseMotion.new()
-	mm.position = Vector2(x, y)
-	rkApp.WindowProcedure(mm)
+	mm.position = win_pt
+	mm.global_position = win_pt
+	Input.parse_input_event(mm)
+	# Two frames so CPythonApplication.Process() runs OnMouseMove(m_kCursorPos) cleanly.
+	await process_frame
+	await process_frame
 	var dn := InputEventMouseButton.new()
 	dn.button_index = MOUSE_BUTTON_LEFT
-	dn.position = Vector2(x, y)
+	dn.position = win_pt
+	dn.global_position = win_pt
 	dn.pressed = true
-	rkApp.WindowProcedure(dn)
+	Input.parse_input_event(dn)
 	await process_frame
 	var up := InputEventMouseButton.new()
 	up.button_index = MOUSE_BUTTON_LEFT
-	up.position = Vector2(x, y)
+	up.position = win_pt
+	up.global_position = win_pt
 	up.pressed = false
-	rkApp.WindowProcedure(up)
+	Input.parse_input_event(up)
 	await _pump(UICanvas.c_DoubleClickTime + 50)
 
 
 func _send_key(keycode: Key, unicode: int = 0, shift: bool = false) -> void:
-	var rkApp := CPythonApplication.Instance()
-	if rkApp == null:
-		return
 	var ev := InputEventKey.new()
 	ev.keycode = keycode
 	ev.physical_keycode = keycode
 	ev.unicode = unicode
 	ev.shift_pressed = shift
 	ev.pressed = true
-	rkApp.WindowProcedure(ev)
+	Input.parse_input_event(ev)
 	await process_frame
 	var up := InputEventKey.new()
 	up.keycode = keycode
 	up.physical_keycode = keycode
 	up.shift_pressed = shift
 	up.pressed = false
-	rkApp.WindowProcedure(up)
+	Input.parse_input_event(up)
 	await process_frame
 
 
 func _type(text: String) -> void:
+	const SHIFT_SYMBOLS := {
+		0x21: KEY_1, 0x40: KEY_2, 0x23: KEY_3, 0x24: KEY_4, 0x25: KEY_5,
+		0x5E: KEY_6, 0x26: KEY_7, 0x2A: KEY_8, 0x28: KEY_9, 0x29: KEY_0,
+		0x5F: KEY_MINUS, 0x2B: KEY_EQUAL,
+	}
 	for ch in text:
 		var c := ch.unicode_at(0)
 		if c >= 0x30 and c <= 0x39:
@@ -102,7 +108,16 @@ func _type(text: String) -> void:
 			await _send_key((KEY_A + (c - 0x61)) as Key, c, false)
 		elif c >= 0x41 and c <= 0x5A:
 			await _send_key((KEY_A + (c - 0x41)) as Key, c, true)
-
+		elif c == 0x20:
+			await _send_key(KEY_SPACE, c, false)
+		elif c == 0x2F:
+			await _send_key(KEY_SLASH, c, false)
+		elif c == 0x2D:
+			await _send_key(KEY_MINUS, c, false)
+		elif SHIFT_SYMBOLS.has(c):
+			await _send_key(SHIFT_SYMBOLS[c] as Key, c, true)
+		else:
+			await _send_key(KEY_UNKNOWN, c, false)
 
 func _popup_text(stream: Object) -> String:
 	var pop: Variant = stream.get("popupWindow")
@@ -155,9 +170,9 @@ func _run() -> void:
 	var stream: Object = prototype.mainStream
 	_check(rkApp != null and rkApp.m_hWnd != null, "live E2E: main.tscn boots CPythonApplication and _MSWindow")
 	_check(scene_node.get_node_or_null("World3D/MapOutdoor") != null
-		and scene_node.get_node_or_null("World3D/ActorManager") != null,
-		"live E2E: main.tscn mounts World3D")
-	_check(stream != null, "live E2E: prototype.mainStream is live")
+		and scene_node.get_node_or_null("World3D/Metin2Camera") != null
+		and CPythonCharacterManager.Instance().GetSceneRoot() != null,
+		"live E2E: main.tscn mounts World3D and binds CPythonCharacterManager SceneRoot")
 	_canvas = rkApp.m_hWnd if rkApp != null else null
 
 	if stream != null:
@@ -276,10 +291,11 @@ func _drive_live_session(stream: Object, login_id: String, password: String) -> 
 		return net.GetMainActorVID() != 0 and int(player.GetStatus(player.LEVEL)) >= 1 and int(player.GetStatus(player.MAX_HP)) > 0, 10000)
 	_check(synced, "live E2E: server populated main character (VID=%d level=%d maxHP=%d)" % [
 		net.GetMainActorVID(), int(player.GetStatus(player.LEVEL)), int(player.GetStatus(player.MAX_HP))])
+	var main_inst := CPythonCharacterManager.Instance().GetInstancePtr(net.GetMainActorVID())
+	_check(main_inst != null and main_inst.GetActorNode() != null,
+		"live E2E: CPythonCharacterManager spawned live 3D ActorInstance under World3D (VID=%d)" % net.GetMainActorVID())
 	_check(gw.get("interface") != null, "live E2E: game.GameWindow constructed live interfaceModule.Interface")
 	_check(net.IsConnect() == 1 and s.IsPM2V1(), "live E2E: connected on PM2V1 inside Game phase")
-
-	# 6. Live chat round-trip driven through the ported GameWindow chat input UI (Enter -> type -> Enter)
 	var chat_marker := "liveecho" + str(randi() % 90000 + 10000)
 	var chat_mgr := CPythonChat.Instance()
 	var before_lines: int = chat_mgr.m_ChatLineDeque.size()

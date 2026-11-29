@@ -10,20 +10,31 @@ var native: RefCounted = null
 var assets_dir: String = ""
 var entry_count: int = 0
 var is_ready: bool = false
+var _bootstrapped: bool = false
 
 var _keys: PackedStringArray = PackedStringArray()
 var _modern: Dictionary = {} # verbatim-or-norm VFS key -> modern rel path under assets_dir
 
 
+func _enter_tree() -> void:
+	_bootstrap()
+
+
 ## Bootstraps crypto native + assets dir + manifest, then announces readiness.
 func _ready() -> void:
+	_bootstrap()
+	packs_initialized.emit(entry_count, assets_dir)
+
+
+func _bootstrap() -> void:
+	if _bootstrapped:
+		return
+	_bootstrapped = true
 	_init_native_crypto()
 	_discover_assets_dir()
 	_load_manifest()
 	is_ready = entry_count > 0
 	print("[VFS] Initialized %d modern assets from '%s'" % [entry_count, assets_dir])
-	packs_initialized.emit(entry_count, assets_dir)
-
 
 ## Instantiates Metin2Native for crypto helpers only. NEVER calls init_packs.
 func _init_native_crypto() -> void:

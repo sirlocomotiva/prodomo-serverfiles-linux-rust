@@ -169,16 +169,15 @@ class CMouseController extends RefCounted:
 		var width = 1
 		var height = 1
 		var p = player
+		# Defect (ADR-0008): SLOT_TYPE_SKILL_BOOK_INVENTORY / UPGRADE_ITEMS / STONE / GIFT_BOX
+		# are never exported by PythonPlayerModule.cpp (ENABLE_SPECIAL_STORAGE disabled); custom
+		# inventory uses SLOT_TYPE_INVENTORY (custom_inventory_window.gd:374).
 		if Type == p.SLOT_TYPE_INVENTORY or \
 			Type == p.SLOT_TYPE_PRIVATE_SHOP or \
 			Type == p.SLOT_TYPE_SHOP or \
 			Type == p.SLOT_TYPE_SAFEBOX or \
 			Type == p.SLOT_TYPE_MALL or \
 			Type == p.SLOT_TYPE_DRAGON_SOUL_INVENTORY or \
-			Type == p.SLOT_TYPE_SKILL_BOOK_INVENTORY or \
-			Type == p.SLOT_TYPE_UPGRADE_ITEMS_INVENTORY or \
-			Type == p.SLOT_TYPE_STONE_INVENTORY or \
-			Type == p.SLOT_TYPE_GIFT_BOX_INVENTORY or \
 			Type == p.SLOT_TYPE_SWITCHBOT:
 			item.SelectItem(self.AttachedItemIndex)
 			self.AttachedIconHandle = item.GetIconInstance()
@@ -265,10 +264,7 @@ class CMouseController extends RefCounted:
 				self.AttachedType == p.SLOT_TYPE_SHOP or \
 				self.AttachedType == p.SLOT_TYPE_SAFEBOX or \
 				self.AttachedType == p.SLOT_TYPE_MALL or \
-				self.AttachedType == p.SLOT_TYPE_SKILL_BOOK_INVENTORY or \
-				self.AttachedType == p.SLOT_TYPE_UPGRADE_ITEMS_INVENTORY or \
-				self.AttachedType == p.SLOT_TYPE_STONE_INVENTORY or \
-				self.AttachedType == p.SLOT_TYPE_GIFT_BOX_INVENTORY or \
+				self.AttachedType == p.SLOT_TYPE_DRAGON_SOUL_INVENTORY or \
 				self.AttachedType == p.SLOT_TYPE_SWITCHBOT:
 				item.DeleteIconInstance(self.AttachedIconHandle)
 			elif self.AttachedType == p.SLOT_TYPE_SKILL:

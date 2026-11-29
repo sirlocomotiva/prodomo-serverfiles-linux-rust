@@ -2179,14 +2179,18 @@ func RecvGuild() -> bool:
 	var pkt := RecvPacket("TPacketGCGuild")
 	if pkt.is_empty():
 		return false
-	var iSize := int(pkt["size"]) - Packet.SizeOf("TPacketGCGuild")
+	var subheader := int(pkt["subheader"])
+	# Legacy G/guild.cpp:1429 sets pack.size = 4 + 6 + 12 = 22 for SKILL_INFO while writing
+	# only 4 + 1 + 12 + 2 + 2 = 21 bytes; Reference PythonNetworkStreamPhaseGame.cpp:4166
+	# reads the exact 17 body bytes without consuming a byte of the next packet.
+	var iSize := 17 if subheader == _GUILD_SUBHEADER_GC_SKILL_INFO else (int(pkt["size"]) - Packet.SizeOf("TPacketGCGuild"))
 	if iSize < 0:
 		return false
 	var body := RecvBytes(iSize) if iSize > 0 else PackedByteArray()
 	if body.size() < iSize:
 		return false
 
-	match int(pkt["subheader"]):
+	match subheader:
 		_GUILD_SUBHEADER_GC_LOGIN:
 			var off := 0
 			while off + 4 <= body.size():
@@ -2216,7 +2220,16 @@ func RecvGuild() -> bool:
 				if int(m["byNameFlag"]) != 0 and off + Packet.CHARACTER_NAME_MAX_LEN <= body.size():
 					name = Packet.CString(body.slice(off, off + Packet.CHARACTER_NAME_MAX_LEN))
 					off += Packet.CHARACTER_NAME_MAX_LEN
-				_CallInstance("CPythonGuild", "RegisterMember", [m, name])
+				var member_dict := {
+					"dwPID": int(m["pid"]),
+					"strName": name,
+					"byGrade": int(m["byGrade"]),
+					"byJob": int(m["byJob"]),
+					"byLevel": int(m["byLevel"]),
+					"byGeneralFlag": int(m["byIsGeneral"]),
+					"dwOffer": int(m["dwOffer"]),
+				}
+				_CallInstance("CPythonGuild", "RegisterMember", [member_dict])
 			__RefreshGuildWindowMemberPage()
 		_GUILD_SUBHEADER_GC_GRADE:
 			if body.size() >= 1:
@@ -2230,7 +2243,7 @@ func RecvGuild() -> bool:
 					off += 1
 					var g := Packet.Decode("TPacketGCGuildSubGrade", body.slice(off, off + gSize))
 					off += gSize
-					_CallInstance("CPythonGuild", "SetGradeData", [idx, g])
+					_CallInstance("CPythonGuild", "SetGradeData", [idx, int(g["auth_flag"]), Packet.CString(g["grade_name"])])
 				__RefreshGuildWindowGradePage()
 				__RefreshGuildWindowMemberPageGradeComboBox()
 		_GUILD_SUBHEADER_GC_GRADE_NAME:
@@ -2248,6 +2261,11 @@ func RecvGuild() -> bool:
 			var info := Packet.Decode("TPacketGCGuildInfo", body)
 			if not info.is_empty():
 				_CallInstance("CPythonGuild", "SetGuildInfo", [info])
+				var gid := int(info["guild_id"])
+				var gname := Packet.CString(info["name"])
+				__SetGuildID(gid)
+				_CallInstance("CPythonPlayer", "SetGuildID", [gid])
+				_CallInstance("CPythonPlayer", "SetGuildName", [gname])
 				__RefreshGuildWindowInfoPage()
 		_GUILD_SUBHEADER_GC_COMMENTS:
 			if body.size() >= 1:
@@ -2266,9 +2284,9 @@ func RecvGuild() -> bool:
 					_CallInstance("CPythonGuild", "RegisterComment", [dwID, cName, cMsg])
 				__RefreshGuildWindowBoardPage()
 		_GUILD_SUBHEADER_GC_CHANGE_EXP:
-			if body.size() >= 8:
-				_CallInstance("CPythonGuild", "ChangeGuildMemberExperience", [body.decode_u32(0), body.decode_u32(4)])
-				__RefreshGuildWindowMemberPage()
+			if body.size() >= 5:
+				_CallInstance("CPythonGuild", "SetGuildEXP", [int(body[0]), body.decode_u32(1)])
+				__RefreshGuildWindowInfoPage()
 		_GUILD_SUBHEADER_GC_CHANGE_MEMBER_GRADE:
 			if body.size() >= 5:
 				_CallInstance("CPythonGuild", "ChangeGuildMemberGrade", [body.decode_u32(0), int(body[4])])
@@ -2469,16 +2487,16 @@ func RecvChangeSkillGroupPacket() -> bool:
 	if pkt.is_empty():
 		return false
 	m_dwMainActorSkillGroup = int(pkt["skill_group"])
-	_CallPhaseWnd(PHASE_WINDOW_GAME, "BINARY_SetSkillGroup", [m_dwMainActorSkillGroup])
-	__RefreshSkillWindow()
+	_CallInstance("CPythonPlayer", "NEW_ClearSkillData")
+	__RefreshCharacterWindow()
 	return true
 
 
 # PythonNetworkStreamPhaseGame.cpp:4600 CPythonNetworkStream::__TEST_SetSkillGroupFake
 func __TEST_SetSkillGroupFake(iIndex: int) -> void:
 	m_dwMainActorSkillGroup = iIndex
-	_CallPhaseWnd(PHASE_WINDOW_GAME, "BINARY_SetSkillGroup", [iIndex])
-
+	_CallInstance("CPythonPlayer", "NEW_ClearSkillData")
+	_CallPhaseWnd(PHASE_WINDOW_GAME, "RefreshCharacter")
 
 # PythonNetworkStreamPhaseGame.cpp:4609 CPythonNetworkStream::SendRefinePacket
 func SendRefinePacket(byPos: int, byType: int) -> bool:
@@ -2566,7 +2584,7 @@ func RecvAffectAddPacket() -> bool:
 	var elem: Dictionary = pkt["elem"]
 	_CallPhaseWnd(PHASE_WINDOW_GAME, "BINARY_NEW_AddAffect", [
 		int(elem["dwType"]), int(elem["bPointIdxApplyOn"]), int(elem["lApplyValue"]),
-		int(elem["lDuration"]), int(elem["lSPCost"]),
+		int(elem["lDuration"]),
 	])
 	return true
 
@@ -3820,6 +3838,8 @@ func ServerCommand(c_szCommand: String) -> void:
 
 
 func _CallPhaseWndObj(wnd: Variant, method: String, args: Array = []) -> Variant:
+	if wnd is WeakRef:
+		wnd = (wnd as WeakRef).get_ref()
 	if wnd == null:
 		return null
 	if wnd is Object and (wnd as Object).has_method(method):

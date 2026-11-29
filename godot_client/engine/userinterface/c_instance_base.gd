@@ -807,10 +807,10 @@ static func RaceToSex(race: int) -> int:
 	return 0
 
 
-## Metin2 (x, y, z) cm Z-up -> Godot (x * 0.01, z * 0.01, -y * 0.01) m Y-up.
+## Metin2 Pixel Space (px, py, pz) cm -> Godot World Space (px*0.01, pz*0.01, +py*0.01) m Y-up.
+## Matches TerrainChunk/MapOutdoor (+X East, +Y Up, +Z South = +PixelY = -D3DRenderY).
 static func Metin2ToGodotPos(m2_pos: Vector3) -> Vector3:
-	return Vector3(m2_pos.x * 0.01, m2_pos.z * 0.01, -m2_pos.y * 0.01)
-
+	return Vector3(m2_pos.x * 0.01, m2_pos.z * 0.01, m2_pos.y * 0.01)
 
 static func ClampDegree(fDegree: float) -> float:
 	var deg: float = fmod(fDegree, 360.0)
@@ -1368,6 +1368,15 @@ func _EnsureActorNode() -> void:
 		return
 	scene_root.add_child(node)
 	m_pkActorNode = node
+	var mo: Node3D = mgr.GetMapOutdoor()
+	if mo != null and m_pkActorNode.has_method("set_map_outdoor"):
+		m_pkActorNode.call("set_map_outdoor", mo)
+	var cw: Node = mgr.GetCollisionWorld()
+	if cw != null and m_pkActorNode.has_method("set_collision_world"):
+		m_pkActorNode.call("set_collision_world", cw)
+	var em: Node3D = mgr.GetEffectManager()
+	if em != null and m_pkActorNode.has_method("set_effect_manager"):
+		m_pkActorNode.call("set_effect_manager", em)
 	var info: Dictionary = {
 		"vid": m_dwVirtualID,
 		"race": m_dwRace,
@@ -1395,8 +1404,10 @@ func _EnsureActorNode() -> void:
 	m_pkActorNode.call("init_from_info", info)
 	if not m_pkActorNode.is_inside_tree():
 		m_pkActorNode.position = gpos
+	var rm: Variant = mgr.GetRaceManager()
+	if rm != null and m_pkActorNode.has_method("setup_visuals"):
+		m_pkActorNode.call("setup_visuals", rm)
 	m_pkActorNode.visible = m_isShow
-
 
 func _SyncActorNodeFull() -> void:
 	_EnsureActorNode()
@@ -1546,17 +1557,18 @@ func GetNameString() -> String:
 
 
 # InstanceBase.cpp:1394 CInstanceBase::SetRace
+# InstanceBase.cpp:1394 CInstanceBase::SetRace + ActorInstanceAttach.cpp:336 __BuildCollisionData
 func SetRace(dwRaceIndex: int) -> bool:
 	m_dwRace = dwRaceIndex & 0xFFFFFFFF
 	m_dwVirtualNumber = m_dwRace
 	if m_dwRace < MAIN_RACE_MAX_NUM:
 		m_eRaceType = TYPE_PC
+	_BuildCollisionData()
 	_EnsureActorNode()
 	if m_pkActorNode != null and is_instance_valid(m_pkActorNode):
 		m_pkActorNode.set("race", m_dwRace)
 		m_pkActorNode.set("is_pc", IsPC())
 	return true
-
 
 # InstanceBase.cpp:2772 CInstanceBase::GetRace
 func GetRace() -> int:
@@ -2577,15 +2589,125 @@ func GetBoundBox() -> Array:
 func GetBoundBoxOnlyXY() -> Array:
 	return [m_v3BoundMin.x, m_v3BoundMin.y, m_v3BoundMax.x, m_v3BoundMax.y]
 
+var m_DefendingPointInstanceList: Array = [] # [{radius, position: Vector3, is_attaching: bool, bone_name: String}]
+var m_BodyPointInstanceList: Array = []
 
+
+# GameLib/ActorInstanceAttach.cpp:336 CActorInstance::__BuildCollisionData
+func _BuildCollisionData() -> void:
+	m_DefendingPointInstanceList.clear()
+	m_BodyPointInstanceList.clear()
+	var rm: Variant = _GetRaceManager()
+	if rm == null:
+		return
+	var data: Dictionary = rm.call("resolve_attaching_collision_spheres", m_dwRace)
+	var bodies: Variant = data.get("body", [])
+	if bodies is Array:
+		m_BodyPointInstanceList = (bodies as Array).duplicate(true)
+	var defs: Variant = data.get("defending", [])
+	if defs is Array:
+		m_DefendingPointInstanceList = (defs as Array).duplicate(true)
+
+func GetGraphicThingInstancePtr() -> CInstanceBase:
+	return self
+
+
+func _GetCursorMetin2Ray() -> Dictionary:
+	var app_inst: CPythonApplication = CPythonApplication.Instance()
+	if app_inst == null:
+		return {}
+	var cam_wrap: Object = app_inst._GetCurrentCamera()
+	if cam_wrap == null:
+		return {}
+	var cam: Camera3D = cam_wrap.get("camera") as Camera3D
+	if cam == null or not is_instance_valid(cam):
+		return {}
+	var mp: Array = CWindowManager.Instance().GetMousePosition()
+	var screen_pt := Vector2(float(mp[0]), float(mp[1]))
+	var ro_g: Vector3 = cam.project_ray_origin(screen_pt)
+	var rd_g: Vector3 = cam.project_ray_normal(screen_pt)
+	# Godot (x, y, z) m -> Metin2 pixel space (x*100, z*100, y*100) cm
+	var ro_m2 := Vector3(ro_g.x * 100.0, ro_g.z * 100.0, ro_g.y * 100.0)
+	var rd_m2 := Vector3(rd_g.x, rd_g.z, rd_g.y).normalized()
+	return {"orig": ro_m2, "dir": rd_m2}
+
+
+func _TransformAttachingSphereWorldM2(sp: Dictionary) -> Vector3:
+	var local_pos: Vector3 = sp.get("position", Vector3.ZERO)
+	if bool(sp.get("is_attaching", false)) and m_pkActorNode != null and is_instance_valid(m_pkActorNode):
+		var skel: Variant = m_pkActorNode.get("_skeleton")
+		var bname: String = str(sp.get("bone_name", ""))
+		if skel is Skeleton3D and not bname.is_empty():
+			var bidx: int = (skel as Skeleton3D).find_bone(bname)
+			if bidx >= 0:
+				var bworld: Vector3 = ((skel as Skeleton3D).global_transform * (skel as Skeleton3D).get_bone_global_pose(bidx)).origin
+				var bpos_m2 := Vector3(bworld.x * 100.0, bworld.z * 100.0, bworld.y * 100.0)
+				var rad_b: float = deg_to_rad(m_fRotation)
+				var cb: float = cos(rad_b)
+				var sb: float = sin(rad_b)
+				return bpos_m2 + Vector3(local_pos.x * cb - local_pos.y * sb, -(local_pos.x * sb + local_pos.y * cb), local_pos.z)
+	# D3D local sphere offset -> Metin2 pixel space (px, py, pz)
+	var rad: float = deg_to_rad(m_fRotation)
+	var c: float = cos(rad)
+	var s: float = sin(rad)
+	var rot_local := Vector3(local_pos.x * c - local_pos.y * s, -(local_pos.x * s + local_pos.y * c), local_pos.z)
+	return m_kPPosCur + rot_local
+
+
+# InstanceBase.cpp:3308 CInstanceBase::IntersectBoundingBox (slab test vs m_v3BoundMin..m_v3BoundMax)
 func IntersectBoundingBox() -> bool:
-	return m_bPickHitTest
+	if m_bPickHitTest:
+		return true
+	var ray: Dictionary = _GetCursorMetin2Ray()
+	if ray.is_empty():
+		return false
+	var ro: Vector3 = ray["orig"]
+	var rd: Vector3 = ray["dir"]
+	var base: Vector3 = m_kPPosCur
+	var bmin: Vector3 = base + m_v3BoundMin
+	var bmax: Vector3 = base + m_v3BoundMax
+	var tmin: float = -1e20
+	var tmax: float = 1e20
+	for axis in range(3):
+		var d: float = rd[axis]
+		if absf(d) < 1e-6:
+			if ro[axis] < bmin[axis] or ro[axis] > bmax[axis]:
+				return false
+		else:
+			var t1: float = (bmin[axis] - ro[axis]) / d
+			var t2: float = (bmax[axis] - ro[axis]) / d
+			if t1 > t2:
+				var tmp := t1
+				t1 = t2
+				t2 = tmp
+			tmin = maxf(tmin, t1)
+			tmax = minf(tmax, t2)
+			if tmin > tmax:
+				return false
+	return tmax >= 0.0
 
 
+# GameLib/ActorInstance.cpp:754 CActorInstance::IntersectDefendingSphere
 func IntersectDefendingSphere() -> bool:
-	return m_bPickHitTest
-
-
+	if m_bPickHitTest:
+		return true
+	var ray: Dictionary = _GetCursorMetin2Ray()
+	if ray.is_empty():
+		return false
+	var v3Orig: Vector3 = ray["orig"]
+	var v3Dir: Vector3 = ray["dir"]
+	for sp_v in m_DefendingPointInstanceList:
+		if not (sp_v is Dictionary):
+			continue
+		var sp: Dictionary = sp_v as Dictionary
+		var v3SpherePosition: Vector3 = _TransformAttachingSphereWorldM2(sp)
+		var fRadius: float = float(sp.get("radius", 0.0))
+		var v3Distance: Vector3 = v3Orig - v3SpherePosition
+		var b: float = v3Dir.dot(v3Distance)
+		var c: float = v3Distance.dot(v3Distance) - fRadius * fRadius
+		if b * b - c >= 0.0:
+			return true
+	return false
 func LessRenderOrder(pkInst: CInstanceBase) -> bool:
 	if pkInst == null:
 		return false
@@ -2934,11 +3056,13 @@ func EndGoing() -> void:
 func NEW_Stop() -> void:
 	if __IsSyncing() or isLock() or IsUsingSkill():
 		return
+	var was_moving: bool = m_isGoing or m_isWalking
 	if not IsWaiting():
 		EndWalking()
 	m_isGoing = false
 	m_isWalking = false
-
+	if was_moving and __IsMainInstance():
+		CPythonPlayerEventHandler.Instance().OnStop(m_kPPosCur, GetRotation())
 
 func SetRunMode() -> void:
 	m_isRunMode = true
@@ -3006,16 +3130,21 @@ func NEW_MoveToDirection(fDirRot: float) -> void:
 		return
 	if isLock():
 		return
-	m_isGoing = false
+	var was_walking: bool = IsWalking()
 	SetAdvancingRotation(fDirRot)
-	if not IsWalking():
+	if not was_walking:
 		StartWalking()
 	var rad: float = deg_to_rad(fDirRot)
 	var dx: float = sin(rad) * 300.0
 	var dy: float = cos(rad) * 300.0
 	NEW_SetSrcPixelPosition(m_kPPosCur)
 	NEW_SetDstPixelPosition(Vector3(m_kPPosCur.x + dx, m_kPPosCur.y + dy, m_kPPosCur.z))
-
+	m_isGoing = true
+	if __IsMainInstance():
+		if not was_walking:
+			CPythonPlayerEventHandler.Instance().OnMove(m_kPPosCur, fDirRot)
+		else:
+			CPythonPlayerEventHandler.Instance().OnMoving(m_kPPosCur, fDirRot)
 
 # ==============================================================================
 # Motion & Fishing (InstanceBaseMotion.cpp, InstanceBase.cpp)
@@ -3212,10 +3341,6 @@ func GetComboIndex() -> int:
 	return m_dwComboIndex
 
 
-func GetAttackingElapsedTime() -> float:
-	return m_fAttackElapsedTime
-
-
 # InstanceBaseBattle.cpp:358 CInstanceBase::NEW_UseSkill
 func NEW_UseSkill(uSkill: int, uMot: int, _uMotLoopCount: int = 0, isMovingSkill: bool = false) -> bool:
 	if IsDead() or IsStun() or IsKnockDown():
@@ -3261,15 +3386,126 @@ func NEW_AttackToDestInstanceDirection(rkInstDst: CInstanceBase) -> bool:
 	return true
 
 
+# GameLib/GameType.h:58-64 NRaceData::EMotionType
+const NRACE_MOTION_TYPE_NONE: int = 0
+const NRACE_MOTION_TYPE_NORMAL: int = 1
+const NRACE_MOTION_TYPE_COMBO: int = 2
+const NRACE_MOTION_TYPE_SKILL: int = 3
+
+# GameLib/ActorInstance.h EMotionPushType
+const MOT_PUSH_NONE: int = 0
+const MOT_PUSH_ONCE: int = 1
+const MOT_PUSH_LOOP: int = 2
+
+# GameLib/ActorInstance.h m_kCurMotNode & m_pkCurRaceMotionData
+var m_kCurAttackMotionData: Dictionary = {}
+var m_kCurMotNode: Dictionary = {
+	"iMotionType": MOT_PUSH_NONE,
+	"fStartTime": 0.0,
+	"fEndTime": 0.0,
+	"fDuration": 0.0,
+	"fSpeedRatio": 1.0,
+	"uSkill": 0,
+}
+var m_HitDataMap: Dictionary = {} # hit_data_idx -> { victim_vid: next_hit_local_time }
+var m_fSecondElapsed: float = 0.0
+var _m_moveMsaCacheKey: String = ""
+var _m_moveMsaData: Dictionary = {}
+
+
+func _GetRaceManager() -> Variant:
+	var rm: Variant = CPythonCharacterManager.Instance().GetRaceManager()
+	if rm == null:
+		var rm_scr: GDScript = load("res://scripts/actors/race_manager.gd") as GDScript
+		if rm_scr != null:
+			rm = rm_scr.new()
+			CPythonCharacterManager.Instance().m_pkRaceManager = rm
+	return rm
+
+
+# GameLib/ActorInstance.cpp:461 CActorInstance::__AccumulationMovement
+# Applies the active run/walk .msa Accumulation vector per frame (zero invented fallback speeds).
+func __AccumulationMovement(fRot: float) -> void:
+	if IsWaiting():
+		return
+	var is_mount: bool = m_kHorse.IsMounting()
+	var mkey: String = "run" if m_isRunMode else "walk"
+	var key: String = "%d|%d|%s|%d" % [m_dwRace, m_dwWeapon, mkey, 1 if is_mount else 0]
+	if _m_moveMsaCacheKey != key:
+		_m_moveMsaCacheKey = key
+		_m_moveMsaData = {}
+		var rm: Variant = _GetRaceManager()
+		if rm != null and IsPC():
+			_m_moveMsaData = rm.call("resolve_pc_motion_data", m_dwRace, mkey, m_dwWeapon, is_mount)
+	var dur: float = float(_m_moveMsaData.get("duration", 0.0))
+	var acc_v: Variant = _m_moveMsaData.get("accumulation_m2", Vector3.ZERO)
+	if dur <= 0.001 or not (acc_v is Vector3):
+		return
+	var acc: Vector3 = acc_v as Vector3
+	var step_scale: float = (m_fSecondElapsed * maxf(0.1, m_fMoveSpeed)) / dur
+	var dx_local: float = acc.x * step_scale
+	var dy_local: float = acc.y * step_scale
+	var rad: float = deg_to_rad(fRot)
+	var c: float = cos(rad)
+	var s: float = sin(rad)
+	# ActorInstance.cpp:469-472 D3DXMatrixRotationZ(fRot) * accumulation; pixel Y is -world Y
+	var world_dx: float = dx_local * c - dy_local * s
+	var world_dy: float = dx_local * s + dy_local * c
+	m_v3Movement += Vector3(world_dx, -world_dy, 0.0)
+
+
+func _StartAttackMotionNode(combo_idx: int) -> void:
+	m_kCurAttackMotionData.clear()
+	m_HitDataMap.clear()
+	var rm: Variant = _GetRaceManager()
+	var dur: float = 0.0
+	if rm != null:
+		var msa: Dictionary = rm.call("resolve_melee_motion_data", m_dwRace, combo_idx, m_dwWeapon, m_kHorse.IsMounting())
+		m_kCurAttackMotionData = msa
+		dur = float(msa.get("duration", 0.0))
+	var speed_ratio: float = maxf(0.1, m_fAttackSpeed)
+	m_kCurMotNode["iMotionType"] = MOT_PUSH_ONCE
+	m_kCurMotNode["fStartTime"] = m_fLocalTime
+	m_kCurMotNode["fDuration"] = dur
+	m_kCurMotNode["fSpeedRatio"] = speed_ratio
+	m_kCurMotNode["fEndTime"] = m_fLocalTime + (dur / speed_ratio)
+	m_kCurMotNode["uSkill"] = 0
+
+
+# GameLib/ActorInstanceBattle.cpp:448 CActorInstance::GetAttackingElapsedTime
+func GetAttackingElapsedTime() -> float:
+	return (m_fLocalTime - float(m_kCurMotNode["fStartTime"])) * float(m_kCurMotNode["fSpeedRatio"])
+
+
+# GameLib/ActorInstanceMotion.cpp:155 CActorInstance::CurrentMotionProcess
+func CurrentMotionProcess() -> void:
+	if IsDead():
+		return
+	if int(m_kCurMotNode["iMotionType"]) == MOT_PUSH_ONCE and float(m_kCurMotNode["fDuration"]) > 0.0:
+		if m_fLocalTime > float(m_kCurMotNode["fEndTime"]):
+			m_kCurMotNode["iMotionType"] = MOT_PUSH_LOOP
+			m_isAttacking = false
+			m_isNormalAttacking = false
+			m_isComboAttacking = false
+			m_kCurAttackMotionData.clear()
+			m_HitDataMap.clear()
+			SetLoopMotion(chr_constants.MOTION_WAIT)
+
+
+# InstanceBaseBattle.cpp:445 CInstanceBase::InputNormalAttack
 func InputNormalAttack(fAtkDirRot: float) -> void:
 	SetRotation(fAtkDirRot)
 	m_isAttacking = true
 	m_isNormalAttacking = true
 	m_isComboAttacking = false
 	m_fAttackElapsedTime = 0.0
+	_StartAttackMotionNode(0)
 	InterceptOnceMotion(chr_constants.MOTION_NORMAL_ATTACK)
+	if __IsMainInstance():
+		CPythonPlayerEventHandler.Instance().OnAttack(m_kPPosCur, fAtkDirRot, 0)
 
 
+# InstanceBaseBattle.cpp:450 CInstanceBase::InputComboAttack
 func InputComboAttack(fAtkDirRot: float) -> void:
 	SetRotation(fAtkDirRot)
 	m_isAttacking = true
@@ -3278,9 +3514,10 @@ func InputComboAttack(fAtkDirRot: float) -> void:
 	m_dwComboIndex = (m_dwComboIndex % 4) + 1
 	m_dwLastComboIndex = m_dwComboIndex
 	m_fAttackElapsedTime = 0.0
+	_StartAttackMotionNode(m_dwComboIndex)
 	InterceptOnceMotion(chr_constants.MOTION_COMBO_ATTACK_1 + m_dwComboIndex - 1)
-
-
+	if __IsMainInstance():
+		CPythonPlayerEventHandler.Instance().OnAttack(m_kPPosCur, fAtkDirRot, m_dwComboIndex)
 func RunNormalAttack(fAtkDirRot: float) -> void:
 	EndGoing()
 	InputNormalAttack(fAtkDirRot)
@@ -3414,21 +3651,127 @@ func CheckAdvancing() -> bool:
 	return false
 
 
-# InstanceBaseBattle.cpp:592 CInstanceBase::CheckAttacking -> ActorInstanceCollisionDetection.cpp:479 AttackingProcess
+# GameLib/ActorInstanceCollisionDetection.cpp CActorInstance::CanCheckAttacking
+func CanCheckAttacking() -> bool:
+	if not m_isAttacking or m_kCurAttackMotionData.is_empty():
+		return false
+	return bool(m_kCurAttackMotionData.get("is_attacking_motion", false)) or not (m_kCurAttackMotionData.get("hit_data", []) as Array).is_empty()
+
+
+# InstanceBaseBattle.cpp:413 CInstanceBase::AttackProcess
+func AttackProcess() -> void:
+	if not CanCheckAttacking():
+		return
+	var pkInstLast: CInstanceBase = null
+	var rkChrMgr := CPythonCharacterManager.Instance()
+	for inst_v: Variant in rkChrMgr.m_kAliveInstMap.values():
+		var pkInstEach: CInstanceBase = inst_v as CInstanceBase
+		if pkInstEach == null or pkInstEach == self:
+			continue
+		if not IsAttackableInstance(pkInstEach):
+			continue
+		if CheckAttacking(pkInstEach):
+			pkInstLast = pkInstEach
+	if pkInstLast != null:
+		m_dwLastDmgActorVID = pkInstLast.GetVirtualID()
+
+
+# InstanceBaseBattle.cpp:592 CInstanceBase::CheckAttacking
 func CheckAttacking(rkInstVictim: CInstanceBase) -> bool:
 	if rkInstVictim == null:
 		return false
 	if IsInSafe() or rkInstVictim.IsInSafe():
 		return false
-	if rkInstVictim.IsAffect(AFFECT_INVISIBILITY):
-		return false
-	if not m_isAttacking or not IsAttackableInstance(rkInstVictim):
-		return false
-	# Live 3D melee hit-frame collision runs through ActorManager's hit-frame arc against
-	# ActorInstance collision radii; here we check actor sphere contact + melee reach.
-	var reach_cm: float = _GetCollisionRadiusCm() + rkInstVictim._GetCollisionRadiusCm() + 180.0
-	return NEW_GetDistanceFromDestInstance(rkInstVictim) <= reach_cm
+	return AttackingProcess(rkInstVictim)
 
+
+# GameLib/ActorInstanceCollisionDetection.cpp:479 CActorInstance::AttackingProcess
+func AttackingProcess(rVictim: CInstanceBase) -> bool:
+	if rVictim == null or rVictim.IsAffect(AFFECT_INVISIBILITY):
+		return false
+	if __NormalAttackProcess(rVictim):
+		return true
+	return false
+
+
+# GameLib/ActorInstanceCollisionDetection.cpp:333 CActorInstance::__NormalAttackProcess
+func __NormalAttackProcess(rVictim: CInstanceBase) -> bool:
+	if not CanCheckAttacking() or not IsAttackableInstance(rVictim):
+		return false
+	var self_pos := Vector3(m_kPPosCur.x, -m_kPPosCur.y, m_kPPosCur.z)
+	var victim_pos := Vector3(rVictim.m_kPPosCur.x, -rVictim.m_kPPosCur.y, rVictim.m_kPPosCur.z)
+	var diff := Vector3(victim_pos.x - self_pos.x, victim_pos.y - self_pos.y, 0.0)
+	var dist_sq: float = diff.length_squared()
+	# ActorInstanceCollisionDetection.cpp:340-350
+	if GameUtil.IS_HUGE_RACE(rVictim.GetRace()):
+		if dist_sq >= 500.0 * 500.0:
+			return false
+	else:
+		if dist_sq >= 300.0 * 300.0:
+			return false
+
+	const c_fAttackRadius: float = 20.0 # ActorInstanceCollisionDetection.cpp:355
+	var hit_list: Array = m_kCurAttackMotionData.get("hit_data", [])
+	if hit_list.is_empty():
+		return false
+	var motiontime: float = GetAttackingElapsedTime()
+	var prev_motiontime: float = motiontime - m_fSecondElapsed * float(m_kCurMotNode["fSpeedRatio"])
+	var motion_type: int = int(m_kCurAttackMotionData.get("motion_type", 0))
+	var invisible_time: float = float(m_kCurAttackMotionData.get("invisible_time", 0.0))
+	var hit_limit: int = int(m_kCurAttackMotionData.get("hit_limit_count", 0))
+	var victim_vid: int = rVictim.GetVirtualID()
+	var victim_radius: float = rVictim._GetCollisionRadiusCm()
+	var rad: float = deg_to_rad(GetRotation())
+	var c: float = cos(rad)
+	var s: float = sin(rad)
+
+	for hi in range(hit_list.size()):
+		var hd: Dictionary = hit_list[hi]
+		var hit_map: Dictionary = m_HitDataMap.get(hi, {})
+		if hit_map.has(victim_vid):
+			# ActorInstanceCollisionDetection.cpp:374
+			if motion_type == NRACE_MOTION_TYPE_COMBO or float(hit_map[victim_vid]) > m_fLocalTime:
+				continue
+		var map_hit_pos: Array = hd.get("map_hit_position", [])
+		for hp_v in map_hit_pos:
+			var hp: Dictionary = hp_v as Dictionary
+			var t: float = float(hp["time"])
+			# ActorInstanceCollisionDetection.cpp:380-381 [motiontime - elapsed, motiontime]
+			if t < prev_motiontime or t > motiontime:
+				continue
+			var src_last: Vector3 = hp["last_pos"] as Vector3
+			var src_pos: Vector3 = hp["pos"] as Vector3
+			var dsi_pos := Vector3(
+				src_pos.x * c - src_pos.y * s + self_pos.x,
+				src_pos.x * s + src_pos.y * c + self_pos.y,
+				src_pos.z + self_pos.z)
+			var dsi_last := Vector3(
+				src_last.x * c - src_last.y * s + self_pos.x,
+				src_last.x * s + src_last.y * c + self_pos.y,
+				src_last.z + self_pos.z)
+			# ActorInstanceCollisionDetection.cpp:420 DetectCollisionDynamicZCylinderVSDynamicZCylinder
+			if GameUtil.DetectCollisionDynamicZCylinderVSDynamicZCylinder(
+					dsi_last, dsi_pos, c_fAttackRadius,
+					victim_pos, victim_pos, victim_radius):
+				var cur_hits: int = hit_map.size() + 1
+				# ActorInstanceCollisionDetection.cpp:441-456
+				if motion_type == NRACE_MOTION_TYPE_COMBO or motion_type == NRACE_MOTION_TYPE_NORMAL:
+					if cur_hits > 32:
+						return false
+				else:
+					if hit_limit > 0 and cur_hits > hit_limit:
+						return false
+				hit_map[victim_vid] = m_fLocalTime + invisible_time
+				m_HitDataMap[hi] = hit_map
+				__ProcessDataAttackSuccess(rVictim, int(m_kCurMotNode["uSkill"]))
+				return true
+	return false
+
+
+# GameLib/ActorInstanceBattle.cpp CActorInstance::__ProcessDataAttackSuccess
+func __ProcessDataAttackSuccess(rVictim: CInstanceBase, uSkill: int) -> void:
+	if __IsMainInstance():
+		CPythonPlayerEventHandler.Instance().OnHit(uSkill, rVictim, true)
 # ==============================================================================
 # Effects, Affects, Emoticons, Name/Title Colors (InstanceBaseEffect.cpp)
 # ==============================================================================
@@ -3950,26 +4293,35 @@ func Update() -> void:
 	var dt: float = maxf(0.0, CTimer.Instance().GetElapsedSecond())
 	if dt <= 0.0:
 		dt = 0.016
+	m_fSecondElapsed = dt
 	m_fLocalTime += dt
 	if m_isAttacking:
-		m_fAttackElapsedTime += dt
+		m_fAttackElapsedTime = GetAttackingElapsedTime()
+		AttackProcess()
+		CurrentMotionProcess()
 
 	StateProcess()
 
-	# Advance movement smoothly when going toward destination
+	# Apply motion Accumulation movement (ActorInstance.cpp:461-495)
 	if m_isGoing and m_isWalking:
+		m_v3Movement = Vector3.ZERO
+		__AccumulationMovement(m_fAdvancingRotation)
 		var delta: Vector3 = m_kPPosDst - m_kPPosCur
 		var flatDist: float = sqrt(delta.x * delta.x + delta.y * delta.y)
-		var stepDist: float = 540.0 * maxf(0.3, m_fMoveSpeed) * dt
-		if flatDist <= stepDist:
-			m_v3Movement = delta
-			NEW_SetPixelPosition(m_kPPosDst)
-			m_isGoing = false
-			EndWalking()
-		else:
-			var ratio: float = stepDist / flatDist
-			m_v3Movement = Vector3(delta.x * ratio, delta.y * ratio, 0.0)
-			NEW_SetPixelPosition(m_kPPosCur + m_v3Movement)
+		var stepDist: float = sqrt(m_v3Movement.x * m_v3Movement.x + m_v3Movement.y * m_v3Movement.y)
+		if stepDist > 0.0:
+			if flatDist <= stepDist:
+				m_v3Movement = delta
+				var dst_z: float = __GetBackgroundHeight(m_kPPosDst.x, m_kPPosDst.y)
+				NEW_SetPixelPosition(Vector3(m_kPPosDst.x, m_kPPosDst.y, dst_z))
+				m_isGoing = false
+				EndWalking()
+			else:
+				var next_p: Vector3 = m_kPPosCur + m_v3Movement
+				var next_z: float = __GetBackgroundHeight(next_p.x, next_p.y)
+				NEW_SetPixelPosition(Vector3(next_p.x, next_p.y, next_z))
+		if __IsMainInstance():
+			CPythonPlayer.Instance().m_v3MainPosition = m_kPPosCur
 
 		if m_iRotatingDirection != DEGREE_DIRECTION_SAME:
 			var fRot: float = m_fRotation
@@ -3983,10 +4335,9 @@ func Update() -> void:
 			SetRotation(fRot)
 
 	ProcessDamage()
-
 	if m_pkActorNode != null and is_instance_valid(m_pkActorNode):
-		m_pkActorNode.call("tick_actor", dt, null)
-
+		var col_world: Node = CPythonCharacterManager.Instance().GetCollisionWorld()
+		m_pkActorNode.call("tick_actor", dt, col_world)
 
 # InstanceBase.cpp:2508 CInstanceBase::Transform
 func Transform() -> void:

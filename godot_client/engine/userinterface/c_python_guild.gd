@@ -316,11 +316,74 @@ func GetGuildSkillDataRef() -> Dictionary:
 
 
 # PythonGuild.cpp:240 CPythonGuild::GetGuildName
-func GetGuildName(dwID: int) -> Variant:
+func GetGuildName(dwID: int, out_name: Variant = null) -> Variant:
 	if not m_GuildNameMap.has(dwID):
+		if out_name is Array:
+			return false
 		return null
-	return str(m_GuildNameMap[dwID])
+	var s: String = str(m_GuildNameMap[dwID])
+	if out_name is Array:
+		if (out_name as Array).is_empty():
+			(out_name as Array).append(s)
+		else:
+			(out_name as Array)[0] = s
+		return true
+	return s
 
+
+func SetGuildInfo(info: Dictionary) -> void:
+	var gid: int = int(info.get("guild_id", 0))
+	var raw_name: Variant = info.get("name", PackedByteArray())
+	var gname: String = Packet.CString(raw_name) if raw_name is PackedByteArray else str(raw_name)
+	m_GuildInfo["dwGuildID"] = gid
+	m_GuildInfo["szGuildName"] = gname
+	m_GuildInfo["dwMasterPID"] = int(info.get("master_pid", 0))
+	m_GuildInfo["dwGuildLevel"] = int(info.get("level", 0))
+	m_GuildInfo["dwCurrentExperience"] = int(info.get("exp", 0))
+	m_GuildInfo["dwCurrentMemberCount"] = int(info.get("member_count", 0))
+	m_GuildInfo["dwMaxMemberCount"] = int(info.get("max_member_count", 0))
+	m_GuildInfo["dwGuildMoney"] = int(info.get("gold", 0))
+	m_GuildInfo["bHasLand"] = int(info.get("hasLand", 0)) != 0
+	if gid != 0 and not gname.is_empty():
+		RegisterGuildName(gid, gname)
+	EnableGuild()
+
+
+func SetSkillInfo(body: PackedByteArray) -> void:
+	if body.size() < 17:
+		return
+	m_GuildSkillData["bySkillPoint"] = int(body[0])
+	var levels: Array[int] = m_GuildSkillData["bySkillLevel"]
+	for i in range(GUILD_SKILL_MAX_NUM):
+		levels[i] = int(body[1 + i])
+	m_GuildSkillData["wGuildPoint"] = body.decode_u16(13)
+	m_GuildSkillData["wMaxGuildPoint"] = body.decode_u16(15)
+
+
+func ChangeGuildMemberOnline(dwPID: int, isOnline: int) -> void:
+	var member: Variant = GetMemberDataPtrByPID(dwPID)
+	if member == null:
+		return
+	var d: Dictionary = member
+	var member_name: String = str(d.get("strName", ""))
+	if member_name.is_empty():
+		return
+	var plr: Object = _get_player()
+	if plr != null and plr.has_method("GetName") and member_name == str(plr.call("GetName")):
+		return
+	if isOnline != 0:
+		CPythonMessenger.Instance().LoginGuildMember(member_name)
+	else:
+		CPythonMessenger.Instance().LogoutGuildMember(member_name)
+
+
+func OnGuildWar(war: Dictionary) -> void:
+	var opp: int = int(war.get("dwGuildOpp", 0))
+	var state: int = int(war.get("bWarState", 0))
+	if state != 0:
+		StartGuildWar(opp)
+	else:
+		EndGuildWar(opp)
 
 # PythonGuild.cpp:250 CPythonGuild::GetGuildID
 func GetGuildID() -> int:

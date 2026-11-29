@@ -25,10 +25,7 @@ AssetCache="*res://autoload/asset_cache.gd"
 ItemDB="*res://autoload/item_db.gd"
 MobDB="*res://autoload/mob_db.gd"
 SkillDB="*res://autoload/skill_db.gd"
-PlayerState="*res://autoload/player_state.gd"
-ProdomoSystems="*res://autoload/prodomo_systems.gd"
 SoundMgr="*res://autoload/sound_mgr.gd"
-NetClient="*res://autoload/net_client.gd"
 
 [display]
 

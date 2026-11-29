@@ -505,15 +505,14 @@ func _test_main_scene_cutover() -> void:
 	_check(rkApp != null and rkApp.m_hWnd != null,
 		"main.tscn boots CPythonApplication and creates _MSWindow")
 	_check(scene_node.get_node_or_null("World3D/MapOutdoor") != null
-		and scene_node.get_node_or_null("World3D/ActorManager") != null
-		and scene_node.get_node_or_null("World3D/Metin2Camera") != null,
-		"main.tscn mounts World3D (MapOutdoor, ActorManager, Metin2Camera)")
+		and scene_node.get_node_or_null("World3D/Metin2Camera") != null
+		and CPythonCharacterManager.Instance().GetSceneRoot() != null,
+		"main.tscn mounts World3D (MapOutdoor, Metin2Camera) and binds CPythonCharacterManager SceneRoot")
 	_check(CPythonBackground.Instance()._map_outdoor != null
 		and CEffectManager.Instance()._effect_node != null,
 		"main.tscn attaches 3D nodes to CPythonBackground and CEffectManager")
 	_check(stream != null and stream.get("curPhaseWindow") != null,
 		"main.tscn starts ported MainStream in LogoWindow phase")
-
 	root.remove_child(scene_node)
 	scene_node.free()
 	_check(CPythonApplication.Instance() == null and prototype.mainStream == null

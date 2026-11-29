@@ -84,14 +84,12 @@ if [ "${scripts_errs:-0}" -gt 1 ]; then
     failed=1
 fi
 # Every `tests/test_*.gd` runs as `godot-<name>`. test_pm2v1_vectors needs the native library;
-# the others read the converted assets. test_live_rust_server sends hand-built records to a server
-# on fixed ports; it is not a gate (ADR-0009: a row is proven by playing through the client).
+# the others read the converted assets.
 # test_net_intro runs its live part only when PRODOMO_NET_INTRO_* name a server.
 for path in "$project"/tests/test_*.gd; do
     base=$(basename "$path" .gd)
     name=godot-${base#test_}
     case $base in
-        test_live_rust_server) continue ;;
         test_pm2v1_vectors)
             if [ ! -d "$project/bin" ]; then
                 say "$name: not run (the native library is not built in godot_client/bin)"

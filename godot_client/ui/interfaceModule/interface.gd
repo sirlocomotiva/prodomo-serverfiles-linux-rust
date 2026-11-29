@@ -2243,6 +2243,14 @@ func __OnClickBuildButton():
 	self.BUILD_OpenWindow()
 
 
+# Defect (ADR-0008): client/root/game.py:568 calls self.interface.OpenHelpWindow(), omitted in interfacemodule.py.
+func OpenHelpWindow():
+	if self.wndUICurtain != null:
+		self.wndUICurtain.Show()
+	if self.wndHelp != null:
+		self.wndHelp.Open()
+
+
 # interfacemodule.py:1851 Interface.CloseHelpWindow
 func CloseHelpWindow():
 	if self.wndUICurtain != null:

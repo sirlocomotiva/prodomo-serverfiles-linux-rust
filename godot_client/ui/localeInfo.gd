@@ -93,7 +93,8 @@ static func _import() -> bool:
 	if _imported:
 		return _import_error.is_empty()
 	var _tree := Engine.get_main_loop() as SceneTree
-	if _tree == null or _tree.root == null or _tree.root.get_node_or_null("VFS") == null:
+	var _vfs: Node = _tree.root.get_node_or_null("VFS") if (_tree != null and _tree.root != null) else null
+	if _vfs == null or not bool(_vfs.get("is_ready")):
 		return false
 	_imported = true
 	var m := _module

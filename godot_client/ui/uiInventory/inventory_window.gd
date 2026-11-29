@@ -100,6 +100,11 @@ func __LoadWindow():
 	self.wndEquip = self.GetChild("EquipmentSlot")
 	self.wndCostume = self.GetChild2("CostumeSlot")
 	self.wndTalisman = self.GetChild2("TalismanSlot")
+	# uiinventory.py:717-722 Hide inventory-protection lock overlays until explicitly locked
+	for lock_name in ["LockBoardEquipment", "LockBoardSlots", "UnlockBoard"]:
+		var lock_wnd = self.GetChild2(lock_name)
+		if lock_wnd != null:
+			lock_wnd.Hide()
 
 	self.GetChild("TitleBar").SetCloseEvent(Callable(self, "Close"))
 	self.wndMoney = self.GetChild("Money")
@@ -899,3 +904,59 @@ func BindPrivateShopClass(window):
 # uiinventory.py:2870 InventoryWindow.BindPrivateShopSearchClass (app.ENABLE_PREMIUM_PRIVATE_SHOP)
 func BindPrivateShopSearchClass(window):
 	self.wndPrivateShopSearch = window
+
+# uiinventory.py:1307 InventoryWindow.RefreshMarkSlots (app.WJ_ENABLE_TRADABLE_ICON)
+func RefreshMarkSlots(localIndex = null):
+	if not self.interface or not self.wndItem:
+		return
+	var onTopWnd = self.interface.GetOnTopWindow()
+	var indices: Array = [int(localIndex)] if localIndex != null else range(int(player.INVENTORY_PAGE_SIZE))
+	for idx in indices:
+		var slotNumber: int = self.__InventoryLocalSlotPosToGlobalSlotPos(idx)
+		if onTopWnd == player.ON_TOP_WND_NONE:
+			self.wndItem.SetUsableSlotOnTopWnd(idx)
+		elif onTopWnd == player.ON_TOP_WND_SHOP:
+			if player.IsAntiFlagBySlot(slotNumber, item.ANTIFLAG_SELL):
+				self.wndItem.SetUnusableSlotOnTopWnd(idx)
+			else:
+				self.wndItem.SetUsableSlotOnTopWnd(idx)
+		elif onTopWnd == player.ON_TOP_WND_PRIVATE_SHOP:
+			if player.IsAntiFlagBySlot(slotNumber, item.ITEM_ANTIFLAG_MYSHOP):
+				self.wndItem.SetUnusableSlotOnTopWnd(idx)
+			else:
+				self.wndItem.SetUsableSlotOnTopWnd(idx)
+		elif onTopWnd == player.ON_TOP_WND_SAFEBOX:
+			if player.IsAntiFlagBySlot(slotNumber, item.ANTIFLAG_SAFEBOX):
+				self.wndItem.SetUnusableSlotOnTopWnd(idx)
+			else:
+				self.wndItem.SetUsableSlotOnTopWnd(idx)
+		else:
+			self.wndItem.SetUsableSlotOnTopWnd(idx)
+
+var visibleButtonList: Array = []
+
+# uiinventory.py:1044 InventoryWindow.RefreshVisibleCostume (app.ENABLE_HIDE_COSTUME_SYSTEM)
+func RefreshVisibleCostume():
+	if self.visibleButtonList.size() < 5:
+		return
+	var states: Array = [
+		constInfo.HIDDEN_BODY_COSTUME,
+		constInfo.HIDDEN_HAIR_COSTUME,
+		constInfo.HIDDEN_SASH_COSTUME,
+		constInfo.HIDDEN_AURA_COSTUME,
+		constInfo.HIDDEN_WEAPON_COSTUME,
+	]
+	for i in range(5):
+		var btn = self.visibleButtonList[i]
+		if btn == null:
+			continue
+		if int(states[i]) == 1:
+			btn.SetToolTipText(localeInfo.Get("SHOW_COSTUME"))
+			btn.Down()
+		else:
+			btn.SetToolTipText(localeInfo.Get("HIDE_COSTUME"))
+			btn.SetUp()
+
+# uiinventory.py:1086 InventoryWindow.VisibleCostume (app.ENABLE_HIDE_COSTUME_SYSTEM)
+func VisibleCostume(part, hidden):
+	net.SendChatPacket("/hide_costume %d %d" % [int(part), int(hidden)])

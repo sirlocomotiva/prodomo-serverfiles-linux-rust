@@ -684,7 +684,7 @@ func RefreshGuild():
 		if guildName:
 			self.guildNameValue.SetText(str(guildName))
 		else:
-			self.guildNameValue.SetText(str(localeInfo.Get("GUILD_NAME_NONE")))
+			self.guildNameValue.SetText("")
 
 # uicharacter.py:1169 CharacterWindow.RefreshAlignment
 func RefreshAlignment():

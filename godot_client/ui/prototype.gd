@@ -63,10 +63,7 @@ static func StartApp() -> Object:
 	# prototype.py:15-17
 	if bool(constInfo.ENABLE_PASTE_FEATURE):
 		ui.EnablePaste(true)
-	var def_font: Variant = localeInfo.Get("UI_DEF_FONT")
-	if def_font is String and not (def_font as String).is_empty():
-		app.SetDefaultFontName(def_font)
-
+	ui.ApplyDefaultFont()
 	# prototype.py:20
 	musicInfo.LoadLastPlayFieldMusic()
 

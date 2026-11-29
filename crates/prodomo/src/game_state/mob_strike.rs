@@ -41,8 +41,8 @@ use crate::sync_position::{
 /// (`G/char_resist.cpp:207`).
 pub(super) const POISON_COUNT: u32 = 10;
 
-/// `AFF_STUN` (`G/affect.h:216`) as a word-0 bit: flag 7 is bit 6.
-const AFF_STUN_WORD: u32 = 1 << 6;
+/// `AFF_STUN` (`G/affect.h:216`) as a word-0 bit: flag 6 is bit 5.
+const AFF_STUN_WORD: u32 = 1 << (AFF_STUN - 1);
 
 impl GameState {
     /// `CHARACTER::Attack` of the monster under `mob` on the player `victim`: whether it hit.

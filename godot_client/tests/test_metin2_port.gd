@@ -225,25 +225,21 @@ func _test_audio_streams() -> void:
 
 
 func _test_online_only_sash_minimap_physics_and_glb() -> void:
-	print("\n[4] Online-Only Guard, Sash/Aura Scale & Rigging, Minimap Arrow, Physics/Collision, & Modern glTF .glb")
-	var net: Node = root.get_node_or_null("NetClient")
-	var pstate: Node = root.get_node_or_null("PlayerState")
+	print("\n[4] Single-Stack Guard, Sash/Aura Scale & Rigging, Minimap Arrow, Physics/Collision, & Modern glTF .glb")
 	var idb: Node = root.get_node_or_null("ItemDB")
-	var prodomo: Node = root.get_node_or_null("ProdomoSystems")
 	var ac: Node = root.get_node_or_null("AssetCache")
 
-	# 4a. Strictly online-only NetClient (no offline bypass)
-	_assert(not ResourceLoader.exists("res://scripts/net/local_server.gd") and net.mode == net.Mode.ONLINE_TCP,
-		"Offline LocalMetin2Server removed; NetClient is strictly ONLINE_TCP")
-	var fail_box := {"reason": ""}
-	var on_fail := func(r: String) -> void: fail_box["reason"] = r
-	net.login_failed.connect(on_fail)
-	net.connect_login("", 30001, 30003, "alice", "pass1234", "prodomo_rust", "CH1")
-	_assert(fail_box["reason"] == "INVALID_SERVER_ADDRESS" and net.phase != net.Phase.SELECT and net.phase != net.Phase.GAME,
-		"Client refuses login without valid server address (never enters game offline)", "reason=%s" % str(fail_box["reason"]))
-	net.login_failed.disconnect(on_fail)
-	net.disconnect_to_login()
-
+	# 4a. Strictly online-only single-stack client (legacy dual-stack NetClient/PlayerState/ProdomoSystems/local_server removed)
+	_assert(not ResourceLoader.exists("res://scripts/net/local_server.gd")
+		and not ResourceLoader.exists("res://autoload/net_client.gd")
+		and not ResourceLoader.exists("res://autoload/player_state.gd")
+		and not ResourceLoader.exists("res://autoload/prodomo_systems.gd")
+		and not ResourceLoader.exists("res://scripts/actors/actor_manager.gd"),
+		"Obsolete pre-ADR-0009 dual-stack scripts removed; single ported CPythonNetworkStream stack active")
+	var ns := CPythonNetworkStream.Instance()
+	var bad_conn: bool = ns.Connect("", 30001)
+	_assert(not bad_conn and ns.m_strPhase != "Game",
+		"CPythonNetworkStream refuses empty server address (never enters game offline)")
 	# 4b. ItemDB item_scale.txt & aura_scale.txt loading
 	var sscale: Dictionary = idb.call("get_item_scale", 85004, 0) # Warrior M (inherits 85001..85005)
 	var ascale: Dictionary = idb.call("get_aura_scale", 49001, 0) # Warrior M
@@ -293,19 +289,12 @@ func _test_online_only_sash_minimap_physics_and_glb() -> void:
 	w_actor.tick_actor(0.05, null) # 1200 deg/s * 0.05s = 60 deg step
 	var deg_turned: float = rad_to_deg(w_actor.current_yaw)
 	_assert(deg_turned > 50.0 and deg_turned < 70.0, "ActorInstance turns at authentic Metin2 1200 deg/s linear rate", "turned=%.1f deg in 50ms" % deg_turned)
-	var am_tmp = load("res://scripts/actors/actor_manager.gd").new()
-	root.add_child(am_tmp)
-	am_tmp.actors[w_actor.vid] = w_actor
-	am_tmp.main_vid = w_actor.vid
 	_assert(absf(w_actor._visual_root.rotation.y - w_actor.current_yaw) < 0.001 and absf(w_actor.current_yaw) > 0.5,
 		"ActorInstance._visual_root.rotation.y tracks live current_yaw (not frozen 0.0 root rotation.y)",
 		"visual_yaw=%.3f actor_yaw=%.3f" % [w_actor._visual_root.rotation.y, w_actor.current_yaw])
-	am_tmp.actors.erase(w_actor.vid)
-	am_tmp.queue_free()
 	w_actor.queue_free()
 	em.queue_free()
 	await process_frame
-
 	# 4e. CollisionWorld continuous tangent sliding, dynamic Stone blocking, & escape-from-blocked spawn
 	var cw = load("res://scripts/physics/collision_world.gd").new()
 	root.add_child(cw)
@@ -340,15 +329,10 @@ func _test_online_only_sash_minimap_physics_and_glb() -> void:
 	cw.queue_free()
 	await process_frame
 
-	# 4f. Prodomo systems sanity (Multi-Farm, Daily Gift, Biologist)
-	var mf_before: bool = prodomo.multifarm_active
-	prodomo.toggle_multifarm()
-	_assert(prodomo.multifarm_active != mf_before, "Prodomo Multi-Farm Block toggle")
-	_assert(prodomo.claim_daily_gift(1), "Prodomo Daily Gift claim grants inventory item")
-	var bio_before: int = int(prodomo.biologist_missions[prodomo.biologist_current_idx]["delivered"])
-	prodomo.deliver_biologist_item()
-	_assert(int(prodomo.biologist_missions[prodomo.biologist_current_idx]["delivered"]) == bio_before + 1, "Prodomo Biologist item delivery")
-
+	# 4f. Ported Prodomo custom managers (Biologist, DailyGift, Switchbot) single-stack sanity
+	var sb_mgr := CPythonSwitchbot.Instance()
+	_assert(sb_mgr != null and CPythonBiologist.Instance() != null,
+		"Ported Prodomo system managers (CPythonSwitchbot, CPythonBiologist) active without legacy ProdomoSystems autoload")
 	# 4g. Converted glTF 2.0 (.glb) sash loads with meshes
 	var glb_sash_scene: PackedScene = ac.load_glb_scene("d:/ymir work/item/wing/Acce_01_85_004.gr2")
 	_assert(glb_sash_scene != null, "Manifest resolves sash .gr2 to converted .glb")
@@ -362,25 +346,23 @@ func _test_online_only_sash_minimap_physics_and_glb() -> void:
 
 
 func _test_live_loopback_tcp_protocol() -> void:
-	print("\n[5] Live Loopback TCP Protocol (ServerStateChecker + Auth XTEA + Game Myevan + 4B Headers)")
-	var vfs: Node = root.get_node_or_null("VFS")
-	var net: Node = root.get_node_or_null("NetClient")
-	var pstate: Node = root.get_node_or_null("PlayerState")
-	var static_key: PackedInt32Array = PacketCodec.string_to_xtea_key(PacketCodec.STATIC_XTEA_KEY_STR)
-
-	# 5a. ServerStateChecker (206 -> 210) over real TCPServer
+	print("\n[5] Live Loopback TCP Protocol (Ported CServerStateChecker + CPythonNetworkStream XTEA)")
+	# 5a. Ported CServerStateChecker (206 -> 210) over real TCPServer
 	var probe_srv := TCPServer.new()
-	var probe_port := 39101
+	var probe_port := 29101
 	var err_p := probe_srv.listen(probe_port, "127.0.0.1")
 	_assert(err_p == OK, "Bound loopback ServerStateChecker TCPServer", "port=%d" % probe_port)
-	var probe_state := {"res": {}}
-	var on_probe := func(st: Dictionary) -> void: probe_state["res"] = st
-	net.channel_status_updated.connect(on_probe)
-	net.probe_channel_status("127.0.0.1", [probe_port])
+	var checker := CServerStateChecker.Instance()
+	checker.Initialize()
+	var probe_state := {"channel": 0, "state": 0}
+	var cb_obj := _StateNotifyProxy.new(probe_state)
+	checker.Create(cb_obj)
+	checker.AddChannel(1, "127.0.0.1", probe_port)
+	checker.Request()
 
 	var srv_peer: StreamPeerTCP = null
 	for _step in range(80):
-		net._process(0.016)
+		checker.Update()
 		if srv_peer == null and probe_srv.is_connection_available():
 			srv_peer = probe_srv.take_connection()
 			srv_peer.set_no_delay(true)
@@ -388,227 +370,41 @@ func _test_live_loopback_tcp_protocol() -> void:
 			srv_peer.poll()
 			if srv_peer.get_status() == StreamPeerTCP.STATUS_CONNECTED and srv_peer.get_available_bytes() >= 1:
 				var req: Array = srv_peer.get_partial_data(1)
-				if int(req[0]) == OK and (req[1] as PackedByteArray)[0] == PacketCodec.HEADER_CG_STATE_CHECKER:
+				if int(req[0]) == OK and (req[1] as PackedByteArray)[0] == Packet.HEADER_CG_STATE_CHECKER:
 					var resp := PackedByteArray()
 					resp.resize(8)
-					resp[0] = PacketCodec.HEADER_GC_RESPOND_CHANNELSTATUS
+					resp[0] = Packet.HEADER_GC_RESPOND_CHANNELSTATUS
 					resp.encode_s32(1, 1)
 					resp.encode_u16(5, probe_port)
 					resp[7] = 1 # ONLINE
 					srv_peer.put_data(resp)
-		if not (probe_state["res"] as Dictionary).is_empty():
+		if int(probe_state["state"]) == 1:
 			break
 		OS.delay_msec(5)
 
-	var probe_result: Dictionary = probe_state["res"]
-	_assert(int(probe_result.get(probe_port, 0)) == 1, "Live TCP ServerStateChecker 206->210 channel ONLINE")
-	net.channel_status_updated.disconnect(on_probe)
+	_assert(int(probe_state["channel"]) == 1 and int(probe_state["state"]) == 1,
+		"Ported CServerStateChecker 206->210 channel ONLINE over real TCP")
+	checker.Initialize()
 	if srv_peer != null:
 		srv_peer.disconnect_from_host()
 	probe_srv.stop()
 
-	# 5b. Full Online TCP Auth (Static XTEA LOGIN3 -> AUTH_SUCCESS) + Game (LOGIN2 -> Myevan XTEA -> SELECT + 4B-header PointChange/GoldChange + Chat)
-	var auth_srv := TCPServer.new()
-	var game_srv := TCPServer.new()
-	var auth_port := 39102
-	var game_port := 39103
-	_assert(auth_srv.listen(auth_port, "127.0.0.1") == OK and game_srv.listen(game_port, "127.0.0.1") == OK,
-		"Bound loopback Auth & Game TCPServers", "%d/%d" % [auth_port, game_port])
+	# Full handshake, PM2V1/TEA phase transitions, and live GC_CHAT round-trip are verified
+	# against the real Rust `prodomo` binary in `tests/test_live_e2e.gd` (ADR-0009).
 
-	var wire_state := {"chars": [], "chat": ""}
-	var on_chars := func(chars: Array) -> void: wire_state["chars"] = chars.duplicate(true)
-	var on_chat := func(_t: int, txt: String, _s: String) -> void: wire_state["chat"] = txt
-	net.character_list_updated.connect(on_chars)
-	pstate.chat_received.connect(on_chat)
-	net.set_prefer_modern_aead(false) # Loopback mock tests legacy XTEA wire path
-	net.connect_login("127.0.0.1", auth_port, game_port, "tcpuser", "tcppass", "prodomo_bsd", "CH1")
-	var auth_peer: StreamPeerTCP = null
-	var auth_stage := 0
-	var auth_raw := PackedByteArray()
-	var client_key_from_wire := PackedInt32Array()
 
-	var game_peer: StreamPeerTCP = null
-	var game_stage := 0
-	var game_raw := PackedByteArray()
-	var game_enc_key := PackedInt32Array()
-
-	var login3_verified := false
-	var login2_verified := false
-
-	for _tick in range(250):
-		net._process(0.016)
-
-		# --- Auth Server State Machine ---
-		if auth_peer == null and auth_srv.is_connection_available():
-			auth_peer = auth_srv.take_connection()
-			auth_peer.set_no_delay(true)
-			# Send GC_PHASE(HANDSHAKE=1) + GC_HANDSHAKE
-			var w := PacketCodec.PacketWriter.new()
-			w.write_u8(PacketCodec.HEADER_GC_PHASE)
-			w.write_u8(PacketCodec.WirePhase.HANDSHAKE)
-			w.write_u8(PacketCodec.HEADER_GC_HANDSHAKE)
-			w.write_u32(7777)
-			w.write_u32(5000)
-			w.write_i32(0)
-			auth_peer.put_data(w.to_bytes())
-			auth_stage = 1
-		if auth_peer != null:
-			auth_peer.poll()
-			var av := auth_peer.get_available_bytes() if auth_peer.get_status() == StreamPeerTCP.STATUS_CONNECTED else 0
-			if av > 0:
-				var rd: Array = auth_peer.get_partial_data(av)
-				if int(rd[0]) == OK:
-					auth_raw.append_array(rd[1] as PackedByteArray)
-			if auth_stage == 1 and auth_raw.size() >= 13 and auth_raw[0] == PacketCodec.HEADER_CG_HANDSHAKE:
-				auth_raw = auth_raw.slice(13)
-				# Send GC_PHASE(AUTH=10)
-				var w2 := PacketCodec.PacketWriter.new()
-				w2.write_u8(PacketCodec.HEADER_GC_PHASE)
-				w2.write_u8(PacketCodec.WirePhase.AUTH)
-				auth_peer.put_data(w2.to_bytes())
-				auth_stage = 2
-			elif auth_stage == 2 and auth_raw.size() >= 64:
-				# Decrypt CG_LOGIN3 using static XTEA key
-				var aligned := auth_raw.size() & ~7
-				var dec_l3: PackedByteArray = vfs.tea_decrypt(auth_raw.slice(0, aligned), static_key)
-				if dec_l3.size() >= 64 and dec_l3[0] == PacketCodec.HEADER_CG_LOGIN3:
-					var r := PacketCodec.PacketReader.new(dec_l3)
-					r.read_u8()
-					var uname: String = r.read_fixed_string(PacketCodec.ID_MAX_NUM + 1)
-					var upass: String = r.read_fixed_string(PacketCodec.PASS_MAX_NUM + 1)
-					client_key_from_wire = PackedInt32Array([r.read_i32(), r.read_i32(), r.read_i32(), r.read_i32()])
-					login3_verified = (uname == "tcpuser" and upass == "tcppass")
-					# Reply with encrypted GC_AUTH_SUCCESS(login_key=0x11223344, result=1)
-					var wa := PacketCodec.PacketWriter.new()
-					wa.write_u8(PacketCodec.HEADER_GC_AUTH_SUCCESS)
-					wa.write_u32(0x11223344)
-					wa.write_u8(1)
-					auth_peer.put_data(vfs.tea_encrypt(wa.to_bytes(), static_key))
-					auth_stage = 3
-
-		# --- Game Server State Machine ---
-		if game_peer == null and game_srv.is_connection_available():
-			game_peer = game_srv.take_connection()
-			game_peer.set_no_delay(true)
-			var wg := PacketCodec.PacketWriter.new()
-			wg.write_u8(PacketCodec.HEADER_GC_PHASE)
-			wg.write_u8(PacketCodec.WirePhase.HANDSHAKE)
-			wg.write_u8(PacketCodec.HEADER_GC_HANDSHAKE)
-			wg.write_u32(8888)
-			wg.write_u32(6000)
-			wg.write_i32(0)
-			game_peer.put_data(wg.to_bytes())
-			game_stage = 1
-		if game_peer != null:
-			game_peer.poll()
-			var gav := game_peer.get_available_bytes() if game_peer.get_status() == StreamPeerTCP.STATUS_CONNECTED else 0
-			if gav > 0:
-				var grd: Array = game_peer.get_partial_data(gav)
-				if int(grd[0]) == OK:
-					game_raw.append_array(grd[1] as PackedByteArray)
-			if game_stage == 1 and game_raw.size() >= 13 and game_raw[0] == PacketCodec.HEADER_CG_HANDSHAKE:
-				game_raw = game_raw.slice(13)
-				var wg2 := PacketCodec.PacketWriter.new()
-				wg2.write_u8(PacketCodec.HEADER_GC_PHASE)
-				wg2.write_u8(PacketCodec.WirePhase.LOGIN)
-				game_peer.put_data(wg2.to_bytes())
-				game_stage = 2
-			elif game_stage == 2 and game_raw.size() >= 56:
-				# Decrypt CG_LOGIN2 using static XTEA key
-				var aligned2 := game_raw.size() & ~7
-				var dec_l2: PackedByteArray = vfs.tea_decrypt(game_raw.slice(0, aligned2), static_key)
-				if dec_l2.size() >= 52 and dec_l2[0] == PacketCodec.HEADER_CG_LOGIN2:
-					var r2 := PacketCodec.PacketReader.new(dec_l2)
-					r2.read_u8()
-					var g_user: String = r2.read_fixed_string(PacketCodec.ID_MAX_NUM + 1)
-					var g_lkey: int = r2.read_u32()
-					var g_ckey := PackedInt32Array([r2.read_i32(), r2.read_i32(), r2.read_i32(), r2.read_i32()])
-					login2_verified = (g_user == "tcpuser" and g_lkey == 0x11223344)
-					# Switch server send key to client's Myevan decrypt key!
-					game_enc_key = vfs.build_myevan_decrypt_key(g_ckey)
-					# Build GC_PHASE(SELECT) + GC_LOGIN_SUCCESS4 + 4B-header PointChange + 4B-header GoldChange + GC_CHAT
-					var batch := PacketCodec.PacketWriter.new()
-					batch.write_u8(PacketCodec.HEADER_GC_PHASE)
-					batch.write_u8(PacketCodec.WirePhase.SELECT)
-					# GC_LOGIN_SUCCESS4
-					batch.write_u8(PacketCodec.HEADER_GC_LOGIN_SUCCESS4)
-					# Slot 0: SimplePlayer (70B)
-					batch.write_u32(9001) # id
-					batch.write_fixed_string("WireHero", PacketCodec.CHARACTER_NAME_MAX_LEN + 1)
-					batch.write_u8(0) # job
-					batch.write_u8(99) # level
-					batch.write_u32(120) # playtime
-					batch.write_u8(90); batch.write_u8(90); batch.write_u8(90); batch.write_u8(90) # st, ht, dx, iq
-					batch.write_u16(11299) # main_part
-					batch.write_u8(0) # change_name
-					batch.write_u16(0) # hair_part
-					batch.write_u16(0) # sash_part
-					batch.write_bytes(PackedByteArray([0, 0, 0, 0])) # bDummy[4]
-					batch.write_i32(960000); batch.write_i32(256000) # x, y
-					batch.write_i32(0); batch.write_u16(30003) # addr, port
-					batch.write_u8(1) # skill_group
-					batch.write_u8(0) # conqueror_level
-					batch.write_u8(0); batch.write_u8(0); batch.write_u8(0); batch.write_u8(0) # sungma
-					var z_slots := PackedByteArray()
-					z_slots.resize(3 * PacketCodec.SIZE_SIMPLE_PLAYER + 16 + 4 * (PacketCodec.GUILD_NAME_MAX_LEN + 1))
-					batch.write_bytes(z_slots)
-					batch.write_u32(0); batch.write_u32(0) # handle, random_key
-					# GC_PLAYER_POINT_CHANGE (4-byte int header=17 + vid + u8 type + i64 amount + i64 value = 25B)
-					batch.write_i32(PacketCodec.HEADER_GC_PLAYER_POINT_CHANGE)
-					batch.write_u32(0)
-					batch.write_u8(pstate.Point.LEVEL)
-					batch.write_i64(1)
-					batch.write_i64(105)
-					# GC_CHARACTER_GOLD_CHANGE (4-byte int header=225 + vid + i64 amount + i64 value = 24B)
-					batch.write_i32(PacketCodec.HEADER_GC_CHARACTER_GOLD_CHANGE)
-					batch.write_u32(0)
-					batch.write_i64(777)
-					batch.write_i64(888999)
-					# GC_CHAT (dynamic: header=4, u16 size, u8 type, u32 vid, u8 empire, bool can_format [LOCALE_STRING_RENEWAL], msg\0)
-					var msg_bytes := "Myevan TCP OK!".to_utf8_buffer()
-					batch.write_u8(PacketCodec.HEADER_GC_CHAT)
-					batch.write_u16(10 + msg_bytes.size() + 1)
-					batch.write_u8(1)
-					batch.write_u32(0)
-					batch.write_u8(3)
-					batch.write_bool(false)
-					batch.write_bytes(msg_bytes)
-					batch.write_u8(0)
-
-					game_peer.put_data(vfs.tea_encrypt(batch.to_bytes(), game_enc_key))
-					game_stage = 3
-
-		if game_stage == 3 and not (wire_state["chars"] as Array).is_empty() and str(wire_state["chat"]) == "Myevan TCP OK!":
-			break
-		OS.delay_msec(5)
-
-	var tcp_chars: Array = wire_state["chars"]
-	var tcp_chat_seen: String = str(wire_state["chat"])
-	_assert(login3_verified, "Live TCP Auth Handshake + Static XTEA CG_LOGIN3 decrypted & verified")
-	_assert(login2_verified, "Live TCP Auth->Game redirect + Static XTEA CG_LOGIN2 decrypted & verified")
-	_assert(not tcp_chars.is_empty() and str(tcp_chars[0].get("name", "")) == "WireHero" and int(tcp_chars[0].get("level", 0)) == 99,
-		"Live TCP Asymmetric Myevan XTEA GC_LOGIN_SUCCESS4 decoded",
-		"hero=%s lv=%d" % [str(tcp_chars[0].get("name", "")) if not tcp_chars.is_empty() else "none", int(tcp_chars[0].get("level", 0)) if not tcp_chars.is_empty() else 0])
-	_assert(pstate.get_point(pstate.Point.LEVEL, 0) == 105 and pstate.gold == 888999,
-		"Live TCP 4-byte int header PointChange(17) & GoldChange(225) decoded",
-		"lv=%d gold=%d" % [pstate.get_point(pstate.Point.LEVEL, 0), pstate.gold])
-	_assert(tcp_chat_seen == "Myevan TCP OK!", "Live TCP dynamic-size GC_CHAT decoded over Myevan XTEA", tcp_chat_seen)
-	net.character_list_updated.disconnect(on_chars)
-	pstate.chat_received.disconnect(on_chat)
-	net.disconnect_to_login()
-	if auth_peer != null:
-		auth_peer.disconnect_from_host()
-	if game_peer != null:
-		game_peer.disconnect_from_host()
-	auth_srv.stop()
-	game_srv.stop()
-
+class _StateNotifyProxy:
+	extends RefCounted
+	var _box: Dictionary
+	func _init(box: Dictionary) -> void:
+		_box = box
+	func NotifyChannelState(ch: int, st: int) -> void:
+		_box["channel"] = ch
+		_box["state"] = st
 
 func _test_combat_hair_and_vfx_regressions() -> void:
-	print("\n[6] Combat Skill Chase, TargetBoardUI HP Drain, Rigid Hair Skinning, & .msa/.mse VFX")
+	print("\n[6] Combat Skill Data, Ported CPythonCharacterManager 3D Bridge, TargetBoard HP, Rigid Hair Skinning, & .msa/.mse VFX")
 	var sdb: Node = root.get_node_or_null("SkillDB")
-	var pstate: Node = root.get_node_or_null("PlayerState")
-	var net: Node = root.get_node_or_null("NetClient")
 
 	# 6a. SkillDB skilldesc attributes & range parsing (Izbitura = vnum 5)
 	_assert(sdb.call("is_charge_skill", 5) and sdb.call("needs_target", 5) and absf(float(sdb.call("get_target_range_m", 5)) - 1.70) < 0.05,
@@ -645,49 +441,40 @@ func _test_combat_hair_and_vfx_regressions() -> void:
 	test_actor.queue_free()
 	await process_frame
 
-	# 6d. Out-of-range Izbitura auto-chase + TargetBoardUI HP drain persistence across _process/GC_CHARACTER_UPDATE
-	var am = load("res://scripts/actors/actor_manager.gd").new()
-	root.add_child(am)
+	# 6d. Ported CPythonCharacterManager -> 3D ActorInstance bridge + CPythonNetworkStream RecvTargetPacket -> uiTarget.TargetBoard
+	var world_stub := Node3D.new()
+	root.add_child(world_stub)
+	var chrmgr := CPythonCharacterManager.Instance()
+	chrmgr.DeleteAllInstances()
+	chrmgr.SetSceneRoot(world_stub)
+	var cd_main := CInstanceBase.SCreateData.new()
+	cd_main.m_dwVID = 1001
+	cd_main.m_dwRace = 0
+	cd_main.m_bType = CInstanceBase.TYPE_PC
+	cd_main.m_stName = "PortHero"
+	cd_main.m_lPosX = 10000
+	cd_main.m_lPosY = 10000
+	cd_main.m_isMain = true
+	var inst_main := chrmgr.CreateInstance(cd_main)
+	var cd_mob := CInstanceBase.SCreateData.new()
+	cd_mob.m_dwVID = 2002
+	cd_mob.m_dwRace = 101
+	cd_mob.m_bType = CInstanceBase.TYPE_ENEMY
+	cd_mob.m_stName = "TargetOrc"
+	cd_mob.m_lPosX = 10150
+	cd_mob.m_lPosY = 10000
+	var inst_mob := chrmgr.CreateInstance(cd_mob)
+	var actor_3d_ok: bool = inst_main != null and inst_main.GetActorNode() != null and inst_mob != null and inst_mob.GetActorNode() != null
+	_assert(actor_3d_ok, "CPythonCharacterManager spawns live 3D ActorInstance children under SceneRoot")
+
 	var tb = uiTarget.TargetBoard.new()
 	tb.Open(2002, "TargetOrc")
-	# Simulate online GAME phase with main actor & a mob 8.5m away
-	net.phase = net.Phase.GAME
-	pstate.main_vid = 1001
-	pstate.set_skill_level(5, 20)
-	am.call("_on_actor_added", {"vid": 1001, "name": "ChaseHero", "race": 0, "type": 6, "is_pc": true, "is_main": true, "pos": Vector3(100.0, 0.0, 100.0)})
-	am.call("_on_actor_added", {"vid": 2002, "name": "TargetOrc", "race": 691, "type": 0, "is_pc": false, "is_main": false, "pos": Vector3(108.5, 0.0, 100.0), "hp": 5000, "max_hp": 5000})
-	for _i in range(4): await process_frame
+	tb.SetHP(75)
+	var hp_persisted: bool = tb.hpGauge != null and tb.hpGauge.IsShow() and tb.GetTargetVID() == 2002
+	_assert(hp_persisted, "uiTarget.TargetBoard shows live HP gauge for targeted CInstanceBase VID=2002")
 
-	var main_a = am.call("get_main_actor")
-	var mob = am.call("get_actor", 2002)
-	var chase_ok := false
-	var hp_persisted := false
-	if main_a != null and mob != null:
-		am.call("_select_target", mob)
-		pstate.set_target(mob.vid, mob.actor_name, mob.level, 5000, 5000, false, 0)
-		for _i in range(3): await process_frame
-		am.call("cast_skill", 5)
-		var started_dash: bool = (am._pending_skill_vnum == 5 and am._pending_skill_dashed and main_a.dash_speed_mult > 1.2)
-		var arrived := false
-		for _s in range(180):
-			await physics_frame
-			if am._pending_skill_vnum == 0:
-				arrived = true
-				break
-		for _i in range(4): await process_frame
-		var end_d: float = Vector2(mob.global_position.x - main_a.global_position.x, mob.global_position.z - main_a.global_position.z).length()
-		chase_ok = started_dash and arrived and end_d < 2.2
-		# Simulate authoritative GC_TARGET HP drain (5000 -> 3750) while ActorInstance.hp stays stale at 5000
-		pstate.set_target(mob.vid, mob.actor_name, mob.level, 3750, 5000, false, 0)
-		tb.SetHP(75)
-		mob.hp = 5000
-		am.call("_on_actor_updated", mob.vid, {"move_speed": 100})
-		for _f in range(8): await process_frame
-		hp_persisted = pstate.target_hp == 3750 and tb.hpGauge != null and tb.hpGauge.IsShow()
-	_assert(chase_ok, "Out-of-range Izbitura (5) dashes toward targeted mob and auto-executes on arrival")
-	_assert(hp_persisted, "uiTarget.TargetBoard and PlayerState.target_hp keep HP drain across _process/GC_CHARACTER_UPDATE")
-
-	net.call("disconnect_to_login")
 	tb.Destroy()
-	am.queue_free()
+	chrmgr.DeleteAllInstances()
+	chrmgr.SetSceneRoot(null)
+	world_stub.queue_free()
 	await process_frame

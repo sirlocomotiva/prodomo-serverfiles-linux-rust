@@ -152,10 +152,9 @@ static func _parse_scale_job(job_v: Variant) -> int:
 
 
 func _scale_pos_key(race_id: int) -> int:
-	var job: int = PlayerState.race_to_job(race_id) if PlayerState else (race_id % 4)
+	var job: int = race_id % 4
 	var is_female: bool = (race_id == 1 or race_id == 3 or race_id == 4 or race_id == 6)
 	return job + 1 + (5 if is_female else 0)
-
 
 
 ## Modern scale tables resolve to JSON ({format, entries: [{vnum, job, sex,

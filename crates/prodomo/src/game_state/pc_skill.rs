@@ -198,8 +198,8 @@ const AFF_CHEONGEUN_WITH_FALL: u32 = 34;
 pub(super) const IMMUNE_STUN: u32 = 1 << 0;
 /// `AFFECT_FIRE` (`G/affect.h:41`): 216, counting from `AFFECT_MOV_SPEED = 200`.
 const AFFECT_FIRE: u32 = 216;
-/// `AFF_FIRE` (`G/affect.h:244`): flag 30, counting from `AFF_NONE`.
-const AFF_FIRE: u32 = 30;
+/// `AFF_FIRE` (`G/affect.h:244`): flag 29, bit 28 of word 0.
+const AFF_FIRE: u32 = 29;
 /// The CRUSH slide's length for a player caster (`G/char_skill.cpp:1904-1905`).
 const CRUSH_SLIDE_PC: f32 = 200.0;
 /// `SKILLBOOK_DELAY_MIN/MAX` (`C/length.h:73-74`): the book-read delay window,

@@ -126,10 +126,10 @@ func SetCameraState(dist_cm: float, pitch_cc: float, rot_deg: float, dest_height
 
 
 func SetCenterPositionMetin2(v3_cm: Vector3) -> void:
+	# CPythonApplication::m_v3CenterPosition is D3D render space (+px, -py, +pz); undo -py -> Godot +Z (+py * 0.01).
 	target_position = Vector3(v3_cm.x * 0.01, v3_cm.z * 0.01, -v3_cm.y * 0.01)
 	_smoothed_target = target_position
 	_has_smoothed_target = true
-
 
 func GetDistance() -> float:
 	return distance * 100.0
@@ -156,7 +156,6 @@ func SetTargetHeight(h_cm: float) -> void:
 
 func GetTarget() -> Vector3:
 	return Vector3(target_position.x * 100.0, -target_position.z * 100.0, GetTargetHeight())
-
 
 func Lock() -> void:
 	_locked = true

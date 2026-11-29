@@ -508,7 +508,7 @@ func _test_quest_event_dungeon_packets() -> void:
 	var minimap := _double("CPythonMiniMap", ["SetDungeonDestinationPosition", "RegisterAtlasWindowNPC", "RegisterGuildArea", "CreateTarget", "RegisterTarget", "UpdateTarget", "DeleteTarget"])
 	var appDbl := _double("CPythonApplication", ["SetServerTime"])
 	var s := _stream()
-	var w := _wnd(s, ["RefreshQuest", "OpenQuestWindow", "BINARY_OnQuestConfirm", "BINARY_SetSkillGroup", "OpenRefineDialog", "BINARY_NEW_AddAffect", "BINARY_NEW_RemoveAffect", "BINARY_OpenEquipmentDialog", "RefreshLoverInfo", "UpdateLoverInfo"])
+	var w := _wnd(s, ["RefreshQuest", "OpenQuestWindow", "BINARY_OnQuestConfirm", "RefreshCharacter", "OpenRefineDialog", "BINARY_NEW_AddAffect", "BINARY_NEW_RemoveAffect", "BINARY_OpenEquipmentDialog", "RefreshLoverInfo", "UpdateLoverInfo"])
 
 	var qInfo := _rec("TPacketGCQuestInfo", {"header": Packet.HEADER_GC_QUEST_INFO, "size": Packet.SizeOf("TPacketGCQuestInfo") + 1, "index": 7, "flag": 1}) + PackedByteArray([1])
 	var qConf := _rec("TPacketGCQuestConfirm", {"header": Packet.HEADER_GC_QUEST_CONFIRM, "msg": _bytes("Ok?"), "timeout": 10, "requestPID": 5})
@@ -591,7 +591,7 @@ func _test_net_module_functions() -> void:
 	var inst := _make(["CanAct"], {"CanAct": true})
 	_double("CPythonCharacterManager", ["GetMainInstancePtr"], {"GetMainInstancePtr": inst})
 	var s := _stream()
-	_wnd(s, ["ToggleDebugInfo", "BINARY_SetSkillGroup", "ShowMapName"])
+	_wnd(s, ["ToggleDebugInfo", "RefreshCharacter", "ShowMapName"])
 	_clear_send(s)
 	net.ToggleGameDebugInfo()
 	net.SetEmpireLanguageMode(0)

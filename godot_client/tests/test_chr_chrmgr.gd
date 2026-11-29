@@ -665,10 +665,10 @@ func _test_3d_actor_instance_bridge() -> void:
 	_check(actor_node != null and is_instance_valid(actor_node), "3D bridge creates real ActorInstance node")
 	_check(actor_node.get_parent() == scene_root and scene_root.get_child_count() == 1,
 		"3D bridge attaches ActorInstance under scene_root")
-	# Metin2 (1500, 2500, 300) cm Z-up -> Godot (15.0, 3.0, -25.0) m Y-up
+	# Metin2 PixelPosition (1500, +2500, 300) cm Z-up -> Godot (15.0, 3.0, +25.0) m Y-up (+Z = +PixelY, matching MapOutdoor/TerrainChunk)
 	var gp: Vector3 = actor_node.global_position
-	_check(_approx(gp.x, 15.0) and _approx(gp.y, 3.0) and _approx(gp.z, -25.0),
-		"3D bridge converts Metin2 (1500,2500,300) -> Godot (15.0, 3.0, -25.0)")
+	_check(_approx(gp.x, 15.0) and _approx(gp.y, 3.0) and _approx(gp.z, 25.0),
+		"3D bridge converts Metin2 PixelPosition (1500,2500,300) -> Godot (15.0, 3.0, 25.0)")
 	# chr.SetRotation(90) -> CInstanceBase m_fRotation = 270 deg -> ActorInstance.current_yaw = deg_to_rad(270)
 	var yaw: float = float(actor_node.get("current_yaw"))
 	_check(_approx(yaw, deg_to_rad(270.0), 0.02), "3D bridge rotates ActorInstance current_yaw")
