@@ -62,7 +62,8 @@ sed \
     -e "s|^port = 30001|port = ${auth_port}|" \
     -e "s|^ports = \[30003, 30005\]|ports = [${ch1_port}, ${ch1_port2}]|" \
     -e "s|^ports = \[30019\]|ports = [${ch99_port}]|" \
-    "$root/config/prodomo.toml.example" > "$work_dir/prodomo.toml"
+    "$root/config/prodomo.toml.example" \
+    | awk '/^test_server = false/{print; print "no_wander = true"; next} {print}' > "$work_dir/prodomo.toml"
 
 echo "==> [2/5] Ensuring prodomo binary is built and provisioning scratch accounts + GM grants"
 podman run --rm \
@@ -76,13 +77,18 @@ podman run --rm \
     sh -c '
         set -e
         cargo build --bin prodomo --locked --offline
-        for acct in e2enet e2eintro e2efull e2eg45 e2epeer e2eg6; do
+        for acct in e2enet e2eintro e2efull e2eg45 e2epeer e2eg6 e2eg5sys e2ep1 e2ep2; do
             printf "ProdomoLive1234\n" | /src/target/debug/prodomo --config /work/prodomo.toml account create "$acct" >/dev/null
         done
         /src/target/debug/prodomo --config /work/prodomo.toml gm grant e2eg45 G45Hero implementor >/dev/null
         /src/target/debug/prodomo --config /work/prodomo.toml account coins e2eg45 50000 >/dev/null
         /src/target/debug/prodomo --config /work/prodomo.toml account cash e2eg45 5000 >/dev/null
         /src/target/debug/prodomo --config /work/prodomo.toml gm grant e2eg6 G6Hero implementor >/dev/null
+        /src/target/debug/prodomo --config /work/prodomo.toml gm grant e2eg5sys G5SysHero implementor >/dev/null
+        /src/target/debug/prodomo --config /work/prodomo.toml account coins e2eg5sys 50000 >/dev/null
+        /src/target/debug/prodomo --config /work/prodomo.toml account cash e2eg5sys 5000 >/dev/null
+        /src/target/debug/prodomo --config /work/prodomo.toml gm grant e2ep1 PeerOne implementor >/dev/null
+        /src/target/debug/prodomo --config /work/prodomo.toml gm grant e2ep2 PeerTwo implementor >/dev/null
     ' > "$out/setup.log" 2>&1
 if [ $? -ne 0 ]; then
     echo "live-e2e: ERROR failed to build prodomo or create scratch accounts" >&2
@@ -149,29 +155,30 @@ run_live() {
         command grep -a -E '\[FAIL\]|^FAIL|SCRIPT ERROR:|\[NOT RUN\]' "$out/$name.log" | head -n 20
     fi
 }
+_want() { [ -z "${LIVE_E2E_ONLY:-}" ] || printf ',%s,' "$LIVE_E2E_ONLY" | grep -q ",$1,"; }
 
-run_live live-net_intro res://tests/test_net_intro.gd \
+_want net_intro && run_live live-net_intro res://tests/test_net_intro.gd \
     PRODOMO_NET_INTRO_HOST=127.0.0.1 \
     PRODOMO_NET_INTRO_AUTH_PORT="$auth_port" \
     PRODOMO_NET_INTRO_CHANNEL_PORT="$ch1_port" \
     PRODOMO_NET_INTRO_LOGIN=e2enet \
     PRODOMO_NET_INTRO_PASSWORD='ProdomoLive1234'
 
-run_live live-intro res://tests/test_intro.gd \
+_want intro && run_live live-intro res://tests/test_intro.gd \
     PRODOMO_INTRO_HOST=127.0.0.1 \
     PRODOMO_INTRO_AUTH_PORT="$auth_port" \
     PRODOMO_INTRO_CHANNEL_PORT="$ch1_port" \
     PRODOMO_INTRO_LOGIN=e2eintro \
     PRODOMO_INTRO_PASSWORD='ProdomoLive1234'
 
-run_live live-e2e_full res://tests/test_live_e2e.gd \
+_want e2e_full && run_live live-e2e_full res://tests/test_live_e2e.gd \
     PRODOMO_LIVE_HOST=127.0.0.1 \
     PRODOMO_LIVE_AUTH_PORT="$auth_port" \
     PRODOMO_LIVE_CHANNEL_PORT="$ch1_port" \
     PRODOMO_LIVE_LOGIN=e2efull \
     PRODOMO_LIVE_PASSWORD='ProdomoLive1234'
 
-if [ -f "$root/godot_client/tests/test_live_g45_gameplay.gd" ]; then
+if _want g45 && [ -f "$root/godot_client/tests/test_live_g45_gameplay.gd" ]; then
     run_live live-g45_gameplay res://tests/test_live_g45_gameplay.gd \
         PRODOMO_LIVE_HOST=127.0.0.1 \
         PRODOMO_LIVE_AUTH_PORT="$auth_port" \
@@ -184,7 +191,7 @@ if [ -f "$root/godot_client/tests/test_live_g45_gameplay.gd" ]; then
         PRODOMO_LIVE_PEER_CHAR=G45Peer
 fi
 
-if [ -f "$root/godot_client/tests/test_live_g6_world3d.gd" ]; then
+if _want g6 && [ -f "$root/godot_client/tests/test_live_g6_world3d.gd" ]; then
     run_live live-g6_world3d res://tests/test_live_g6_world3d.gd \
         PRODOMO_LIVE_HOST=127.0.0.1 \
         PRODOMO_LIVE_AUTH_PORT="$auth_port" \
@@ -192,6 +199,50 @@ if [ -f "$root/godot_client/tests/test_live_g6_world3d.gd" ]; then
         PRODOMO_LIVE_LOGIN=e2eg6 \
         PRODOMO_LIVE_PASSWORD='ProdomoLive1234' \
         PRODOMO_LIVE_CHAR=G6Hero
+fi
+
+if _want g5_systems && [ -f "$root/godot_client/tests/test_live_g5_systems.gd" ]; then
+    run_live live-g5_systems res://tests/test_live_g5_systems.gd \
+        PRODOMO_LIVE_HOST=127.0.0.1 \
+        PRODOMO_LIVE_AUTH_PORT="$auth_port" \
+        PRODOMO_LIVE_CHANNEL_PORT="$ch1_port" \
+        PRODOMO_LIVE_LOGIN=e2eg5sys \
+        PRODOMO_LIVE_PASSWORD='ProdomoLive1234' \
+        PRODOMO_LIVE_CHAR_NAME=G5SysHero \
+        PRODOMO_LIVE_CHAR=G5SysHero
+fi
+
+if _want g5_2p && [ -f "$root/godot_client/tests/test_live_g5_2p_social_commerce.gd" ]; then
+    sync_dir="$out/sync2p"
+    rm -rf "$sync_dir" && mkdir -p "$sync_dir"
+    start2p=$(date +%s)
+    env PRODOMO_2P_ROLE=host PRODOMO_2P_SYNC_DIR="$sync_dir" \
+        PRODOMO_LIVE_HOST=127.0.0.1 PRODOMO_LIVE_AUTH_PORT="$auth_port" PRODOMO_LIVE_CHANNEL_PORT="$ch1_port" \
+        PRODOMO_LIVE_LOGIN=e2ep1 PRODOMO_LIVE_PASSWORD='ProdomoLive1234' PRODOMO_LIVE_CHAR_NAME=PeerOne \
+        perl -e 'alarm 240; exec @ARGV or die "exec: $!"' \
+        "$godot" --headless --path "$root/godot_client" --script res://tests/test_live_g5_2p_social_commerce.gd \
+        > "$out/live-g5_2p_host.log" 2>&1 &
+    pid_host=$!
+    env PRODOMO_2P_ROLE=peer PRODOMO_2P_SYNC_DIR="$sync_dir" \
+        PRODOMO_LIVE_HOST=127.0.0.1 PRODOMO_LIVE_AUTH_PORT="$auth_port" PRODOMO_LIVE_CHANNEL_PORT="$ch1_port" \
+        PRODOMO_LIVE_LOGIN=e2ep2 PRODOMO_LIVE_PASSWORD='ProdomoLive1234' PRODOMO_LIVE_CHAR_NAME=PeerTwo \
+        perl -e 'alarm 240; exec @ARGV or die "exec: $!"' \
+        "$godot" --headless --path "$root/godot_client" --script res://tests/test_live_g5_2p_social_commerce.gd \
+        > "$out/live-g5_2p_peer.log" 2>&1 &
+    pid_peer=$!
+    wait "$pid_host"; rc_host=$?
+    wait "$pid_peer"; rc_peer=$?
+    secs2p=$(($(date +%s) - start2p))
+    for role_name in live-g5_2p_host live-g5_2p_peer; do
+        if [ "$role_name" = "live-g5_2p_host" ]; then rc_r=$rc_host; else rc_r=$rc_peer; fi
+        res_r=$(command grep -a 'RESULT:' "$out/$role_name.log" | tail -n 1 | sed 's/^ *//')
+        errs_r=$(command grep -a -c 'SCRIPT ERROR:' "$out/$role_name.log" || true)
+        echo "  $role_name: rc=$rc_r secs=$secs2p script_errors=${errs_r:-0} | ${res_r:-MISSING}"
+        if [ "$rc_r" -ne 0 ] || [ "${errs_r:-0}" -ne 0 ] || ! printf '%s\n' "$res_r" | grep -qE '^RESULT: 0 failed$'; then
+            failed=1
+            command grep -a -E '\[FAIL\]|^FAIL|SCRIPT ERROR:' "$out/$role_name.log" | head -n 20
+        fi
+    done
 fi
 
 podman logs "$srv_name" > "$out/prodomo-server.log" 2>&1 || true

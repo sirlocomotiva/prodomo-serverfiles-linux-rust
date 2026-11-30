@@ -341,7 +341,7 @@ class CMouseController extends RefCounted:
 		self.x = px
 		self.y = py_pos
 		if self.isAttached():
-			if self.AttachedIconHandle != 0:
+			if self.AttachedIconHandle != null and (not (self.AttachedIconHandle is int) or self.AttachedIconHandle != 0):
 				if app.ENABLE_FISH_EVENT and player.SLOT_TYPE_FISH_EVENT == self.GetAttachedType():
 					grpImage.SetDiffuseColor(self.AttachedIconHandle, 1.0, 1.0, 1.0, 1.0)
 				else:
@@ -356,7 +356,7 @@ class CMouseController extends RefCounted:
 	# mousemodule.py:406 CMouseController.Render
 	func Render() -> void:
 		if self.isAttached():
-			if self.AttachedIconHandle != 0:
+			if self.AttachedIconHandle != null and (not (self.AttachedIconHandle is int) or self.AttachedIconHandle != 0):
 				if app.ENABLE_FISH_EVENT:
 					if self.IsAttachedIconRender:
 						grpImage.Render(self.AttachedIconHandle)

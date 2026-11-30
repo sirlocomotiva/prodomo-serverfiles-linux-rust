@@ -19,15 +19,15 @@ const DEFAULT_IB_FILL_TRI := 4
 const DEFAULT_IB_FILL_RECT := 5
 const DEFAULT_IB_FILL_CUBE := 6
 const DEFAULT_IB_NUM := 7
-const DEFAULT_IB_INDICES: Array[PackedInt32Array] = [
-	[0, 1],
-	[0, 1, 0, 2, 1, 2],
-	[0, 1, 0, 2, 1, 3, 2, 3],
-	[0, 1, 0, 2, 1, 3, 2, 3, 0, 4, 1, 5, 2, 6, 3, 7, 4, 5, 4, 6, 5, 7, 6, 7],
-	[0, 1, 2],
-	[0, 2, 1, 2, 3, 1],
-	[0, 1, 2, 1, 3, 2, 2, 0, 6, 0, 4, 6, 0, 1, 4, 1, 5, 4, 1, 3, 5, 3, 7, 5, 3, 2, 7, 2, 6, 7,
-		4, 5, 6, 5, 7, 6],
+static var DEFAULT_IB_INDICES: Array[PackedInt32Array] = [
+	PackedInt32Array([0, 1]),
+	PackedInt32Array([0, 1, 0, 2, 1, 2]),
+	PackedInt32Array([0, 1, 0, 2, 1, 3, 2, 3]),
+	PackedInt32Array([0, 1, 0, 2, 1, 3, 2, 3, 0, 4, 1, 5, 2, 6, 3, 7, 4, 5, 4, 6, 5, 7, 6, 7]),
+	PackedInt32Array([0, 1, 2]),
+	PackedInt32Array([0, 2, 1, 2, 3, 1]),
+	PackedInt32Array([0, 1, 2, 1, 3, 2, 2, 0, 6, 0, 4, 6, 0, 1, 4, 1, 5, 4, 1, 3, 5, 3, 7, 5, 3, 2, 7, 2, 6, 7,
+		4, 5, 6, 5, 7, 6]),
 ]
 
 ## The back buffer size (CGraphicDevice::Create). CPythonGraphic.BeginUIRender sets it to the

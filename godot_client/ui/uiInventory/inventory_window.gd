@@ -182,6 +182,16 @@ func __LoadWindow():
 	if self.NewOfflineShopButton:
 		self.NewOfflineShopButton.SetEvent(Callable(self, "ClickNewOfflineShopButton"))
 
+	# uiinventory.py:695-700, 826-836 Hide-costume visibility toggle buttons
+	self.visibleButtonList = []
+	for vbtn_name in ["BodyToolTipButton", "HairToolTipButton", "SashToolTipButton", "AuraToolTipButton", "WeaponToolTipButton"]:
+		var vbtn = self.GetChild2(vbtn_name)
+		if vbtn != null:
+			self.visibleButtonList.append(vbtn)
+	for vi in range(self.visibleButtonList.size()):
+		var part_id: int = vi + 1
+		self.visibleButtonList[vi].SetToggleUpEvent(Callable(self, "VisibleCostume"), part_id, 0)
+		self.visibleButtonList[vi].SetToggleDownEvent(Callable(self, "VisibleCostume"), part_id, 1)
 	self.wndCostumeWindow = null
 	if app.ENABLE_NEW_EQUIPMENT_SYSTEM:
 		self.wndBelt = BeltInventoryWindow.new(self)

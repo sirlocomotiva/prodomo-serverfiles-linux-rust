@@ -1785,34 +1785,38 @@ impl GameState {
         self.quit_party(self_pid);
     }
 
-    /// `CPartyManager::DeleteParty` (`G/party.cpp:166-180`) for PCs: the DB packet
-    /// drops with every other `HEADER_GD_PARTY_*` packet, and — the plan's
-    /// DeleteParty-broadcast question, answered — legacy sends no member a packet:
-    /// no remove, no unlink; the P2P destroy is commented out and no caller adds a
-    /// companion broadcast. Members' clients keep showing a dead party until their
-    /// own link ends. The `M2_DELETE` still runs `Destroy`'s `RemoveBonus`
-    /// (`G/party.cpp:1043-1059`): every online member's six role points zero through
-    /// `ComputePoints`. Ported as-is: zero, unindex every member, drop the party.
+    /// `CPartyManager::DeleteParty` (`G/party.cpp:166-180`) + `CParty::Destroy`
+    /// (`G/party.cpp:295-338`) for PCs: `M2_DELETE(pParty)` runs `Destroy()`, which
+    /// unindexes every member, zeroes every online member's six role points via
+    /// `RemoveBonus` (`ComputePoints`), and sends each online member its own
+    /// `HEADER_GC_PARTY_REMOVE` followed by `CHAT_TYPE_INFO` `"[LS;922]"`.
     pub(super) fn delete_party(&mut self, leader: CharacterId) {
-        let members: Vec<CharacterId> = self
-            .parties
-            .by_leader
-            .get(&leader)
-            .map_or_default(|party| party.members.keys().copied().collect());
-        let vids: Vec<Vid> = self.parties.by_leader.get(&leader).map_or_default(|party| {
-            party
-                .members
-                .values()
-                .filter_map(|member| member.vid)
-                .collect()
-        });
-        for vid in vids {
-            self.zero_role_points(vid, true);
+        let members: Vec<(CharacterId, Option<Vid>)> =
+            self.parties.by_leader.get(&leader).map_or_default(|party| {
+                party
+                    .members
+                    .iter()
+                    .map(|(pid, member)| (*pid, member.vid))
+                    .collect()
+            });
+        for (_, vid) in &members {
+            if let Some(vid) = *vid {
+                self.zero_role_points(vid, true);
+            }
         }
-        for pid in members {
-            self.parties.of.remove(&pid);
+        for (pid, _) in &members {
+            self.parties.of.remove(pid);
         }
         self.parties.by_leader.remove(&leader);
+        for (pid, vid) in members {
+            let Some(vid) = vid else {
+                continue;
+            };
+            let mut record = Vec::new();
+            GcHeaderAndDword::new(HEADER_GC_PARTY_REMOVE, pid).encode_into(&mut record);
+            let _sent = self.write_to_client(vid, record);
+            self.info_to(vid, b"[LS;922]", &[]);
+        }
     }
 
     /// The 3 s Update tick plus the invite- and request-timeout ticks, called from
@@ -2642,15 +2646,21 @@ mod tests {
         heard(&mut leader);
         heard(&mut guest);
         world.party_remove(Vid::new(LEADER_VID), GUEST_VID);
-        // Disband sends no party record (legacy's `DeleteParty` has no member
-        // broadcast) — only the point-change frames of `Destroy`'s `RemoveBonus`
-        // zeroing the role points through `ComputePoints`.
+        // Disband runs `CParty::Destroy` (`G/party.cpp:295-338`): `RemoveBonus` zeroes
+        // role points, then each online member receives its own `HEADER_GC_PARTY_REMOVE`
+        // and `[LS;922]`.
         let leader_frames = heard(&mut leader);
         let guest_frames = heard(&mut guest);
         let point = protocol::gc_inventory::HEADER_GC_PLAYER_POINT_CHANGE.value();
-        assert!(!leader_frames.is_empty() || !guest_frames.is_empty());
+        let chat = protocol::gc_inventory::HEADER_GC_CHAT.value();
+        assert!(headers(&leader_frames).contains(&HEADER_GC_PARTY_REMOVE));
+        assert!(headers(&guest_frames).contains(&HEADER_GC_PARTY_REMOVE));
         for frame in leader_frames.iter().chain(guest_frames.iter()) {
-            assert_eq!(frame[0], point);
+            assert!(
+                frame[0] == point || frame[0] == HEADER_GC_PARTY_REMOVE || frame[0] == chat,
+                "unexpected disband frame header 0x{:02x}",
+                frame[0]
+            );
         }
         assert!(world.party_leader_of(LEADER_VID).is_none());
         assert!(world.party_leader_of(GUEST_VID).is_none());

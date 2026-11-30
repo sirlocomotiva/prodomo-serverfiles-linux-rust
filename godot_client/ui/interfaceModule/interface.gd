@@ -1522,8 +1522,9 @@ func OpenQuestWindow(skin, idx):
 		q.AddOnDoneEvent(func(tmp_self, args=wnds): return self.__ShowWindows(args))
 	if skin:
 		q.AddOnCloseEvent(q.Unlock)
-	q.AddOnCloseEvent(func(key = self.wndQuestWindowNewKey): return self.RemoveQuestDialog(key))
-	self.wndQuestWindow[self.wndQuestWindowNewKey] = q
+	var _quest_key = self.wndQuestWindowNewKey
+	q.AddOnCloseEvent(func(): return self.RemoveQuestDialog(_quest_key))
+	self.wndQuestWindow[_quest_key] = q
 	self.wndQuestWindowNewKey = self.wndQuestWindowNewKey + 1
 
 
@@ -2723,7 +2724,7 @@ func __FindQuestButton(index):
 # interfacemodule.py:2308 Interface.__DestroyQuestButton
 func __DestroyQuestButton(btn):
 	btn.SetEvent(0)
-	self.questButtonList.remove(btn)
+	self.questButtonList.erase(btn)
 	self.__ArrangeQuestButton()
 
 
@@ -2841,14 +2842,14 @@ func ShowWhisperDialog(btn):
 
 # interfacemodule.py:2426 Interface.MinimizeWhisperDialog
 func MinimizeWhisperDialog(name):
-	if 0 != name:
+	if not (name is int and name == 0):
 		self.__MakeWhisperButton(name)
 	self.CloseWhisperDialog(name)
 
 
 # interfacemodule.py:2435 Interface.CloseWhisperDialog
 func CloseWhisperDialog(name):
-	if 0 == name:
+	if name is int and name == 0:
 		if self.dlgWhisperWithoutTarget:
 			if self.dlgWhisperWithoutTarget != null:
 				self.dlgWhisperWithoutTarget.Destroy()
@@ -2918,7 +2919,7 @@ func __MakeWhisperButton(name):
 # interfacemodule.py:2512 Interface.__DestroyWhisperButton
 func __DestroyWhisperButton(button):
 	button.SetEvent(0)
-	self.whisperButtonList.remove(button)
+	self.whisperButtonList.erase(button)
 	self.__ArrangeWhisperButton()
 
 
@@ -3060,7 +3061,8 @@ func SetFishEventStatus(isEnable):
 
 # interfacemodule.py:2623 Interface.IntegrationEventBanner
 func IntegrationEventBanner():
-	if true in self.miniGameList:
+	# Python `True in self.miniGameList` matches int `1` (SetFishEventStatus) and WorldBoss enable (ADR-0008).
+	if self.miniGameList.any(func(v): return bool(v)) or player.GetWorldBossEnable():
 		if not self.wndMiniGame:
 			self.wndMiniGame = uiMiniGame.MiniGameWindow.new()
 			self.wndMiniGame.BindInterface(self)
@@ -3372,6 +3374,11 @@ func ToggleInGameEvent():
 		else:
 			self.wndEventOverview.Close()
 
+
+# Defect (ADR-0008): client/root/game.py:420 binds F11 to interface.OpenEventCalendar(), which is
+# missing in interfacemodule.py; delegate to ToggleInGameEvent() so F11 toggles wndEventOverview cleanly.
+func OpenEventCalendar():
+	self.ToggleInGameEvent()
 
 # interfacemodule.py:2814 Interface.OpenInGameEvent
 func OpenInGameEvent():

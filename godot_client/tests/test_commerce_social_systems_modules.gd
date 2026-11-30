@@ -13,6 +13,9 @@ class _FakeNetStream:
 	func SendBuildPrivateShopPacket(a0: Variant, a1: Variant, a2: Variant = null, a3: Variant = null, a4: Variant = null) -> void:
 		calls.append(["SendBuildPrivateShopPacket", a0, a1, a2, a3, a4])
 
+	func SendBuildPrivateShopPacketLegacy(a0: Variant, a1: Variant) -> void:
+		calls.append(["SendBuildPrivateShopPacketLegacy", a0, a1])
+
 	func SendSashClosePacket() -> void:
 		calls.append(["SendSashClosePacket"])
 
@@ -75,8 +78,10 @@ class _FakePlayer:
 	func GetStatus(point: int) -> int:
 		return int(statuses.get(point, 0))
 
-	func GetItemIndex(window_type: int, slot: int) -> int:
-		return int(item_indices.get("%d:%d" % [window_type, slot], 0))
+	func GetItemIndex(window_type: Variant, slot: int = -1) -> int:
+		if window_type is Dictionary:
+			return int(item_indices.get("%d:%d" % [int(window_type.get("window_type", 0)), int(window_type.get("cell", 0))], 0))
+		return int(item_indices.get("%d:%d" % [int(window_type), slot], 0))
 
 	func NEW_GetMainActorPosition() -> Vector3:
 		return main_pos
@@ -193,7 +198,7 @@ func _test_shop() -> void:
 	shop.AddPrivateShopItemStock(1, 11, 0, 999)
 	_check(shop.GetPrivateShopItemPrice(1, 10) == 12345, "shop stock price")
 	shop.BuildPrivateShop("MyShop")
-	_check(fake_net.calls.size() == 1 and fake_net.calls[0][0] == "SendBuildPrivateShopPacket", "shop BuildPrivateShop packet")
+	_check(fake_net.calls.size() == 1 and fake_net.calls[0][0] == "SendBuildPrivateShopPacketLegacy", "shop BuildPrivateShop packet")
 	shop.DelPrivateShopItemStock(1, 10)
 	_check(shop.GetPrivateShopItemPrice(1, 10) == 0, "shop del stock")
 	shop.ClearPrivateShopStock()

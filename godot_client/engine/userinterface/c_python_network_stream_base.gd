@@ -227,6 +227,7 @@ const MAIN_PACKET_HEADER_MAP := [
 	[Packet.HEADER_GC_REFINE_ELEMENT, 6, false], # PythonNetworkStream.cpp:166 TPacketGCRefineElement
 	[Packet.HEADER_GC_ENTITY, 3, true], # PythonNetworkStream.cpp:167 TPacketGCEntity
 	[Packet.HEADER_GC_WORLD_BOSS, 4, true], # PythonNetworkStream.cpp:168 TPacketGCWorldBoss
+	[Packet.HEADER_GC_BATTLE_PASS, 9, true], # PythonNetworkStream.cpp:58 TPacketBattlePass
 ]
 
 ## Calls into ports that do not exist yet, by C++ name, with their count.

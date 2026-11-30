@@ -180,7 +180,7 @@ func _test_player_status_skills_quickslots() -> void:
 	# Quickslots
 	player.SetQuickPage(0)
 	_assert(player.GetQuickPage() == 0, "GetQuickPage == 0")
-	player.RequestAddLocalQuickSlot(0, GameType.SLOT_TYPE_SKILL, 1)
+	CPythonPlayer.Instance().AddQuickSlot(0, GameType.SLOT_TYPE_SKILL, 1)
 	var qs: Array = player.GetLocalQuickSlot(0)
 	_assert(int(qs[0]) == GameType.SLOT_TYPE_SKILL and int(qs[1]) == 1, "GetLocalQuickSlot matches")
 	player.RemoveQuickSlotByValue(GameType.SLOT_TYPE_SKILL, 1)

@@ -6,19 +6,19 @@ This page records where the Rewrite stands, what is left, and what is next. Rule
 next steps, and the Divergence and Defect registers here, and writes its story in the ledger. What
 this page said section by section until ledger 678 is in `docs/STATUS_HISTORY.md`.
 
-Last reviewed: 2026-11-15, the direction review (ledger 679); numbers updated at ledger 752.
+Last reviewed: 2026-11-15, the direction review (ledger 679); numbers updated at ledger 753.
 
 ## Where the Rewrite stands
 
 Steps 1 to 4 are done (Packages A–D complete). Step 5 (Package E: the owner's play test with the
 Reference client) is ready to begin (`docs/PLAYTEST.md`).
 
-| measure | value at ledger 752 |
+| measure | value at ledger 753 |
 |---|---|
 | Parity inventory | 2,332 rows: 1,812 `ported`, 0 `partial`, 520 `unused`, 0 `missing`; **Package B complete — all 12 inventory files closed** |
-| Scenarios | 609 tests in `crates/prodomo/tests/parity.rs`, each against the real binary and a scratch store |
-| Tests | 5,816 pass in 46 targets; the scenarios run only with `DATABASE_URL` (ledger 752 has the receipt) |
-| Client Parity | 2,436 rows: 614 `ported`, 1,783 `partial`, 39 `unused`, 0 `missing`; 31 Godot test suites (`godot_client/tests/test_*.gd`) |
+| Scenarios | 612 tests in `crates/prodomo/tests/parity.rs`, each against the real binary and a scratch store |
+| Tests | 5,817 pass in 46 targets; the scenarios run only with `DATABASE_URL` (ledger 753 has the receipt) |
+| Client Parity | 2,436 rows: 760 `ported`, 1,532 `partial`, 144 `unused`, 0 `missing`; 33 Godot test suites (`godot_client/tests/test_*.gd`) |
 | Client records | client to game: 91 of 92 registered headers; game to client: 126 of 134 (`crates/protocol/src/*_inventory.rs`) |
 | Store | PostgreSQL 18, 48 migrations |
 | Size | about 483,000 lines of Rust, tests included |
@@ -247,46 +247,50 @@ plays through the client, against the real `prodomo` binary where it needs one.
    `intrologin`, `introempire`, `introselect`, `introcreate`, `introloading`. Wire codecs are
    checked against golden vectors exported from `crates/protocol`. *Exit:* log in, create,
    select and enter the game through ported windows only.
-   *Done at ledger 751–752* (intro exit criterion met): `CPythonNetworkStream`'s handshake, login,
-   select, loading and game phases (34 of 168 `net-recv.md` and 13 of 147 `net-send.md` `ported`,
-   the rest `partial`) and all 45 C++ Python modules (274 of 1,496 `modules.md` `ported`, 1,222
-   `partial`, 0 `missing`, 0 unported calls in `test_module_calls.gd`) are implemented; golden
-   records from `crates/protocol` pass in `test_net_intro.gd` and `test_net_game.gd`;
-   `tools/live_e2e_gate.sh` drives Logo -> Login -> Empire -> Select -> Create -> Loading -> Game
-   live against the real Rust `prodomo` binary (`test_net_intro.gd`, `test_intro.gd`,
-   `test_live_e2e.gd`, `test_live_g45_gameplay.gd`, `test_live_g6_world3d.gd`) with 0 script errors.
+   *Done at ledger 751–753* (intro exit criterion met): `CPythonNetworkStream`'s handshake, login,
+   select, loading and game phases (`net-recv.md`: 66 `ported`, 72 `partial`, 30 `unused`;
+   `net-send.md`: 48 `ported`, 94 `partial`, 5 `unused`) and all 45 C++ Python modules
+   (`modules.md`: 296 `ported`, 1,141 `partial`, 59 `unused`, 0 `missing`; 0 unported calls in
+   `test_module_calls.gd`) are implemented; golden records from `crates/protocol` pass in
+   `test_net_intro.gd` and `test_net_game.gd`; `tools/live_e2e_gate.sh` drives Logo -> Login ->
+   Empire -> Select -> Create -> Loading -> Game and all live gameplay/system/2-player/3D suites
+   against the real Rust `prodomo` binary (`test_net_intro.gd`, `test_intro.gd`,
+   `test_live_e2e.gd`, `test_live_g45_gameplay.gd`, `test_live_g6_world3d.gd`,
+   `test_live_g5_systems.gd`, `test_live_g5_2p_social_commerce.gd`) with 0 script errors.
 4. **G4. The game screen.** `game.py`, `interfacemodule.py`, the taskbar, inventory (multi-cell
    items, drag, item on item), equipment, character and skills, tooltip, chat, target, minimap,
    quick slots, affects; combat input as `player`/`chr` port it (`FUNC_COMBO`, attack on hit).
    *Exit:* tests prove a swing damages a monster, skill-up needs a skill group, a large item
    takes its cells, and a stone dropped on a weapon fills a socket.
-   *Live-gated at ledger 752*: G4 windows, movement, stats/skills, inventory/equip/tooltips,
-   invisibility affects, notices, and 3D combat/input are implemented in pure GDScript, verified
-   offline in `test_game_screen.gd`, and driven live against the real Rust `prodomo` binary in
-   `test_live_g45_gameplay.gd` (with `test_live_e2e.gd`). Remaining `partial` rows await per-system
-   live Rust server assertions.
+   *Done at ledger 753* (all 4 G4 exit criteria live-proven): `test_live_g45_gameplay.gd` proves
+   live against real Rust `prodomo` that `SPACE` swings damage and kill Wild Dog with EXP, skill-up
+   is blocked before choosing a skill group and succeeds after, 2-cell/3-cell items reserve vertical
+   inventory slots and refuse overlapping moves, and dropping a spirit stone onto a weapon fills its
+   socket; also covers quickslots, item move/drop/pickup, hide costume, tooltips, affects, and clean
+   ESC alongside offline `test_game_screen.gd`.
 5. **G5. Systems by family**, a ledger section each: shops and private shops, exchange, safebox
    and mall, party, guild, messenger, quests, refine, dragon soul, cube, sash, change-look,
    switchbot, item shop, rewards, fishing. *Exit:* `ui-modules.md` and `net-*.md` closed.
-   *Offline-gated + core systems live-gated at ledger 752*: all 5 UI system families are implemented
-   and verified offline across `test_g5_commerce.gd`, `test_g5_social.gd`, `test_g5_quests_events.gd`,
-   `test_g5_crafting_enhancements.gd`, and `test_g5_prodomo_systems.gd`; `test_live_g45_gameplay.gd`
-   drives Safebox, Mall, 3D NPC Shop buy, Guild creation + `Alt+G`, Messenger (`Alt+M`), Dragon Soul
-   (`O`), Switchbot (`F5`), Custom Inventory (`U`), and `SystemDialog` (`ESC`) live against the real
-   Rust `prodomo` binary; `ui-modules.md` stands at 105 `ported`, 290 `partial`, 34 `unused`, 0
-   `missing`. Remaining `partial` rows await per-system live multi-client/endgame assertions.
+   *All 5 families live-gated at ledger 753*: all 5 UI system families are implemented, verified
+   offline (`test_g5_commerce.gd`, `test_g5_social.gd`, `test_g5_quests_events.gd`,
+   `test_g5_crafting_enhancements.gd`, `test_g5_prodomo_systems.gd`), and driven live against the
+   real Rust `prodomo` binary across `test_live_g45_gameplay.gd`, `test_live_g5_systems.gd`
+   (Families C/D/E: Quests, Fishing, Refine, Dragon Soul, Cube Renewal, Sash, Change-Look, Aura,
+   Attr67, Switchbot, Gaya, Biologist, Daily Gift, Premium Players, Language, Point Reset, World
+   Boss, Cards, Dungeon Info), and 2-client `test_live_g5_2p_social_commerce.gd` (Families A/B:
+   NPC Shop buy/sell, Safebox, Mall, 2-player Exchange, 2-player Private Shop build/browse/buy/
+   withdraw, 2-player Whisper, Party invite/accept/disband, Messenger add/accept, Guild create/
+   invite/join, 2-player PvP Duel). `ui-modules.md` stands at 159 `ported`, 225 `partial`, 45
+   `unused`, 0 `missing`; dead rows across `net-recv.md`, `net-send.md`, `ui-modules.md`, and
+   `modules.md` were audited with positive/negative controls against frozen `client/` and `server/`.
 6. **G6. Engine audit & cutover**: motion and combo timing, effects, sound scripts, terrain, water,
    trees, camera, keyboard and mouse bindings. *Exit:* `engine.md` closed.
-   *Single-stack cutover complete & live-gated at ledger 752*: deleted all legacy dual-stack
-   autoloads/managers (`NetClient`, `PlayerState`, `ProdomoSystems`, `ActorManager`, `scripts/net/`,
-   `test_live_rust_server.gd`) and wired `World3D` (`ActorInstance`, `Metin2Camera`, `MapOutdoor`,
-   `CollisionWorld`, `EffectManager`) exclusively through `CPythonCharacterManager`, `CPythonPlayer`,
-   and `CPythonBackground`; `test_live_g6_world3d.gd` drives live `metin2_map_a1` terrain height,
-   `GetPickingPoint` / `__GetPickedGroundPos` round-trip picking, 3D `Skeleton3D`/`.glb` PC & NPC
-   actors, WASD movement, weapon equip visual update, `/effect 1`, and `/polymorph 101 -> 0` against
-   real Rust `prodomo`; `engine.md` stands at 45 `ported`, 3 `partial` (`engine.lib.buffers_shaders`,
-   `engine.map.weather`, `engine.events`), 2 `unused`, 0 `missing`; macOS `.app` bundle built,
-   codesigned (`codesign --verify --deep --strict`), and isolated-booted from `/tmp`.
+   *Closed at ledger 753* (`engine.md`: **48 `ported`, 0 `partial`, 2 `unused`, 0 `missing`**):
+   single-stack Godot 3D cutover completed in ledger 752; closed the final 3 engine rows
+   (`engine.lib.buffers_shaders`, `engine.map.weather`, and `engine.events` via
+   `CGameEventManager`) with direct behavioral assertions in `engine_parity_runner.gd` alongside
+   live 3D assertions in `test_live_g6_world3d.gd`; macOS `.app` bundle built, codesigned
+   (`codesign --verify --deep --strict`), and isolated-booted from `/tmp`.
 7. **G7. The owner's play test** with the Godot client beside the Reference client.
 
 G2 and G3 can run side by side; within G5 the families are independent.

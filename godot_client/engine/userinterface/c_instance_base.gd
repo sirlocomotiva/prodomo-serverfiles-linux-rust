@@ -746,6 +746,7 @@ var m_fLocalTime: float = 0.0
 var m_uComboType: int = 0
 var m_dwComboIndex: int = 0
 var m_dwLastComboIndex: int = 0
+var m_isPreInput: bool = false
 var m_fAttackElapsedTime: float = 0.0
 var m_fReachScale: float = 1.0
 var m_v3Scale: Vector3 = Vector3.ONE
@@ -760,6 +761,8 @@ var m_bEnableTCPState: bool = true
 var m_kMovAfterFunc: Dictionary = {"eFunc": FUNC_WAIT, "uArg": 0, "uArgExpanded": 0, "kPosDst": Vector3.ZERO}
 var m_kQue_kCmdNew: Array = []
 var m_DamageQueue: Array = []
+var m_iLastDamage: int = 0
+var m_iTotalDamageReceived: int = 0
 var m_bDamageEffectType: bool = false
 var m_kFlyTargets: Array = []
 var m_kEventHandler: Variant = null
@@ -1183,6 +1186,8 @@ func __Initialize() -> void:
 
 	m_kQue_kCmdNew.clear()
 	m_DamageQueue.clear()
+	m_iLastDamage = 0
+	m_iTotalDamageReceived = 0
 	m_kFlyTargets.clear()
 	m_kMovAfterFunc = {"eFunc": FUNC_WAIT, "uArg": 0, "uArgExpanded": 0, "kPosDst": Vector3.ZERO}
 
@@ -2063,6 +2068,25 @@ func CanUseSkill() -> bool:
 
 func CanFishing() -> bool:
 	return IsFishingMode() and CanAct()
+
+# InstanceBaseMotion.cpp:GetFishingRot
+func GetFishingRot() -> Dictionary:
+	var fCharacterRot: float = GetRotation()
+	var c_fFishingDistance: float = 600.0
+	var bg: Object = CPythonBackground.Instance()
+	if bg == null or not bg.has_method("IsWater"):
+		return {"ok": false, "rot": 0}
+	var fRot: float = 0.0
+	while fRot <= 180.0:
+		for sign_dir in [1.0, -1.0]:
+			var test_deg: float = fposmod(fCharacterRot + sign_dir * fRot, 360.0)
+			var rad: float = deg_to_rad(test_deg)
+			var rx: float = m_kPPosCur.x + sin(rad) * c_fFishingDistance
+			var ry: float = m_kPPosCur.y + cos(rad) * c_fFishingDistance
+			if bool(bg.call("IsWater", rx, ry)):
+				return {"ok": true, "rot": int(test_deg)}
+		fRot += 10.0
+	return {"ok": false, "rot": 0}
 
 
 func CanChangeTarget() -> bool:
@@ -3097,16 +3121,21 @@ func NEW_Goto(c_rkPPosDst: Vector3, fDstRot: float) -> bool:
 		if not IsWaiting():
 			EndWalking()
 		return true
+	var was_walking: bool = IsWalking()
 	NEW_SetSrcPixelPosition(m_kPPosCur)
 	NEW_SetDstPixelPosition(c_rkPPosDst)
 	NEW_SetDstPixelPositionZ(m_kPPosSrc.z)
 	m_fDstRot = fDstRot
 	m_isGoing = true
-	if not IsWalking():
+	if not was_walking:
 		StartWalking()
 	NEW_SetAdvancingRotationFromPixelPosition(m_kPPosSrc, m_kPPosDst)
+	if __IsMainInstance():
+		if not was_walking:
+			CPythonPlayerEventHandler.Instance().OnMove(m_kPPosCur, fDstRot)
+		else:
+			CPythonPlayerEventHandler.Instance().OnMoving(m_kPPosCur, fDstRot)
 	return true
-
 
 # InstanceBaseMovement.cpp:242 CInstanceBase::NEW_MoveToDestPixelPositionDirection
 func NEW_MoveToDestPixelPositionDirection(c_rkPPosDst: Vector3) -> bool:
@@ -3455,7 +3484,7 @@ func __AccumulationMovement(fRot: float) -> void:
 
 
 func _StartAttackMotionNode(combo_idx: int) -> void:
-	m_kCurAttackMotionData.clear()
+	m_kCurAttackMotionData = {}
 	m_HitDataMap.clear()
 	var rm: Variant = _GetRaceManager()
 	var dur: float = 0.0
@@ -3487,17 +3516,34 @@ func CurrentMotionProcess() -> void:
 			m_isAttacking = false
 			m_isNormalAttacking = false
 			m_isComboAttacking = false
-			m_kCurAttackMotionData.clear()
+			m_dwComboIndex = 0
+			m_isPreInput = false
+			m_kCurAttackMotionData = {}
 			m_HitDataMap.clear()
 			SetLoopMotion(chr_constants.MOTION_WAIT)
 
 
-# InstanceBaseBattle.cpp:445 CInstanceBase::InputNormalAttack
+# GameLib/ActorInstanceBattle.cpp:454 CActorInstance::__CanInputNormalAttackCommand
+func __CanInputNormalAttackCommand() -> bool:
+	if not m_isAttacking:
+		return true
+	if m_isNormalAttacking:
+		var dur: float = float(m_kCurMotNode["fDuration"])
+		if dur <= 0.0 or GetAttackingElapsedTime() > dur * 0.9:
+			return true
+	return false
+
+
+# InstanceBaseBattle.cpp:445 / ActorInstanceBattle.cpp:151 CInstanceBase::InputNormalAttack
 func InputNormalAttack(fAtkDirRot: float) -> void:
+	if not __CanInputNormalAttackCommand():
+		return
 	SetRotation(fAtkDirRot)
 	m_isAttacking = true
 	m_isNormalAttacking = true
 	m_isComboAttacking = false
+	m_dwComboIndex = 0
+	m_isPreInput = false
 	m_fAttackElapsedTime = 0.0
 	_StartAttackMotionNode(0)
 	InterceptOnceMotion(chr_constants.MOTION_NORMAL_ATTACK)
@@ -3505,12 +3551,12 @@ func InputNormalAttack(fAtkDirRot: float) -> void:
 		CPythonPlayerEventHandler.Instance().OnAttack(m_kPPosCur, fAtkDirRot, 0)
 
 
-# InstanceBaseBattle.cpp:450 CInstanceBase::InputComboAttack
-func InputComboAttack(fAtkDirRot: float) -> void:
+func __RunNextCombo(fAtkDirRot: float) -> void:
 	SetRotation(fAtkDirRot)
 	m_isAttacking = true
 	m_isComboAttacking = true
 	m_isNormalAttacking = false
+	m_isPreInput = false
 	m_dwComboIndex = (m_dwComboIndex % 4) + 1
 	m_dwLastComboIndex = m_dwComboIndex
 	m_fAttackElapsedTime = 0.0
@@ -3518,6 +3564,44 @@ func InputComboAttack(fAtkDirRot: float) -> void:
 	InterceptOnceMotion(chr_constants.MOTION_COMBO_ATTACK_1 + m_dwComboIndex - 1)
 	if __IsMainInstance():
 		CPythonPlayerEventHandler.Instance().OnAttack(m_kPPosCur, fAtkDirRot, m_dwComboIndex)
+
+
+# InstanceBaseBattle.cpp:450 / ActorInstanceBattle.cpp:160 CInstanceBase::InputComboAttack
+func InputComboAttack(fAtkDirRot: float) -> void:
+	if m_isPreInput:
+		return
+	if not m_isAttacking or m_dwComboIndex == 0:
+		__RunNextCombo(fAtkDirRot)
+		return
+	var fElapsedTime: float = GetAttackingElapsedTime()
+	if bool(m_kCurAttackMotionData.get("is_combo_motion", false)):
+		var fEnd: float = float(m_kCurAttackMotionData.get("combo_input_end_time", 0.0))
+		var fNext: float = float(m_kCurAttackMotionData.get("next_combo_time", 0.0))
+		var fStart: float = float(m_kCurAttackMotionData.get("combo_input_start_time", 0.0))
+		if fEnd > 0.0 and fElapsedTime > fEnd:
+			return
+		if fNext > 0.0 and fElapsedTime > fNext:
+			__RunNextCombo(fAtkDirRot)
+			return
+		if fStart > 0.0 and fElapsedTime > fStart:
+			m_isPreInput = true
+			return
+	else:
+		var dur: float = float(m_kCurMotNode["fDuration"])
+		if dur <= 0.0 or fElapsedTime > dur * 0.9:
+			__RunNextCombo(fAtkDirRot)
+
+
+# GameLib/ActorInstanceBattle.cpp:219 CActorInstance::ComboProcess
+func ComboProcess() -> void:
+	if m_dwComboIndex == 0:
+		m_isPreInput = false
+		return
+	if m_isPreInput:
+		var fNext: float = float(m_kCurAttackMotionData.get("next_combo_time", 0.0))
+		if fNext <= 0.0 or GetAttackingElapsedTime() > fNext:
+			m_isPreInput = false
+			__RunNextCombo(m_fTargetRotation)
 func RunNormalAttack(fAtkDirRot: float) -> void:
 	EndGoing()
 	InputNormalAttack(fAtkDirRot)
@@ -4140,6 +4224,8 @@ func SetEmoticon(eEmoticon: int) -> void:
 
 func AddDamageEffect(damage: int, flag: int, bSelf: bool, bTarget: bool) -> void:
 	m_DamageQueue.append({"damage": damage, "flag": flag, "bSelf": bSelf, "bTarget": bTarget})
+	m_iLastDamage = damage
+	m_iTotalDamageReceived += maxi(0, damage)
 
 
 func ProcessDamage() -> void:
@@ -4298,8 +4384,8 @@ func Update() -> void:
 	if m_isAttacking:
 		m_fAttackElapsedTime = GetAttackingElapsedTime()
 		AttackProcess()
+		ComboProcess()
 		CurrentMotionProcess()
-
 	StateProcess()
 
 	# Apply motion Accumulation movement (ActorInstance.cpp:461-495)
@@ -4316,13 +4402,16 @@ func Update() -> void:
 				NEW_SetPixelPosition(Vector3(m_kPPosDst.x, m_kPPosDst.y, dst_z))
 				m_isGoing = false
 				EndWalking()
+				if __IsMainInstance():
+					CPythonPlayerEventHandler.Instance().OnStop(m_kPPosCur, GetRotation())
 			else:
 				var next_p: Vector3 = m_kPPosCur + m_v3Movement
 				var next_z: float = __GetBackgroundHeight(next_p.x, next_p.y)
 				NEW_SetPixelPosition(Vector3(next_p.x, next_p.y, next_z))
+				if __IsMainInstance():
+					CPythonPlayerEventHandler.Instance().OnMoving(m_kPPosCur, m_fAdvancingRotation)
 		if __IsMainInstance():
 			CPythonPlayer.Instance().m_v3MainPosition = m_kPPosCur
-
 		if m_iRotatingDirection != DEGREE_DIRECTION_SAME:
 			var fRot: float = m_fRotation
 			if m_iRotatingDirection == DEGREE_DIRECTION_LEFT:

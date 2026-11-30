@@ -1618,6 +1618,8 @@ func RecvChangeSpeedPacket() -> bool:
 	return not pkt.is_empty()
 
 
+var m_nAttackPacketsSent: int = 0
+
 # PythonNetworkStreamPhaseGame.cpp:3052 CPythonNetworkStream::SendAttackPacket
 func SendAttackPacket(uMotAttack: int, dwVIDVictim: int) -> bool:
 	if not __CanActMainInstance():
@@ -1631,8 +1633,8 @@ func SendAttackPacket(uMotAttack: int, dwVIDVictim: int) -> bool:
 	})
 	if not SendSpecial(buf.size(), buf):
 		return false
+	m_nAttackPacketsSent += 1
 	return SendSequence()
-
 
 # PythonNetworkStreamPhaseGame.cpp:3079 CPythonNetworkStream::SendSpecial
 func SendSpecial(nLen: int, pvBuf: PackedByteArray) -> bool:
@@ -1760,15 +1762,15 @@ func SendSyncPositionElementPacket(dwVictimVID: int, dwVictimX: int, dwVictimY: 
 
 # --- Group 3: Messenger, Party, Guild ---------------------------------------------------------
 
-const _MESSENGER_SUBHEADER_GC_LIST := 0
-const _MESSENGER_SUBHEADER_GC_LOGIN := 1
-const _MESSENGER_SUBHEADER_GC_LOGOUT := 2
-const _MESSENGER_SUBHEADER_GC_INVITE := 3
-const _MESSENGER_SUBHEADER_GC_REMOVE_FRIEND := 4
-const _MESSENGER_SUBHEADER_GC_TEAM_LIST := 5
-const _MESSENGER_SUBHEADER_GC_TEAM_LOGIN := 6
-const _MESSENGER_SUBHEADER_GC_TEAM_LOGOUT := 7
-const _MESSENGER_CONNECTED_STATE_ONLINE := 1 << 1
+const _MESSENGER_SUBHEADER_GC_TEAM_LIST := 0 # Packet.h:692 (ENABLE_MESSENGER_TEAM)
+const _MESSENGER_SUBHEADER_GC_TEAM_LOGIN := 1
+const _MESSENGER_SUBHEADER_GC_TEAM_LOGOUT := 2
+const _MESSENGER_SUBHEADER_GC_LIST := 3
+const _MESSENGER_SUBHEADER_GC_LOGIN := 4
+const _MESSENGER_SUBHEADER_GC_LOGOUT := 5
+const _MESSENGER_SUBHEADER_GC_INVITE := 6
+const _MESSENGER_SUBHEADER_GC_REMOVE_FRIEND := 7
+const _MESSENGER_CONNECTED_STATE_ONLINE := 1 # Packet.h:736
 
 const _GUILD_SUBHEADER_CG_ADD_MEMBER := 0
 const _GUILD_SUBHEADER_CG_REMOVE_MEMBER := 1
@@ -2842,13 +2844,16 @@ func RecvCubeRenewalPacket() -> bool:
 	var pkt := RecvPacket("TPacketGCCubeRenewalReceive")
 	if pkt.is_empty():
 		return false
+	# Packet.h:2983-2986 & PythonNetworkStreamPhaseGame.cpp:5330-5356
 	match int(pkt["subheader"]):
-		0: # CUBE_RENEWAL_SUB_HEADER_DATES_RECEIVE
-			_CallInstance("CPythonCubeRenewal", "ReceiveList", [pkt["date_cube_renewal"]])
-		1: # CUBE_RENEWAL_SUB_HEADER_DATES_LOADING
-			_CallInstance("CPythonCubeRenewal", "LoadingList")
-		2: # CUBE_RENEWAL_SUB_HEADER_OPEN_RECEIVE
+		0: # CUBE_RENEWAL_SUB_HEADER_OPEN_RECEIVE
 			_CallPhaseWnd(PHASE_WINDOW_GAME, "BINARY_CUBE_RENEWAL_OPEN")
+		1: # CUBE_RENEWAL_SUB_HEADER_CLEAR_DATES_RECEIVE
+			_CallInstance("CPythonCubeRenewal", "ClearList")
+		2: # CUBE_RENEWAL_SUB_HEADER_DATES_RECEIVE
+			_CallInstance("CPythonCubeRenewal", "ReceiveList", [pkt["date_cube_renewal"]])
+		3: # CUBE_RENEWAL_SUB_HEADER_DATES_LOADING
+			_CallInstance("CPythonCubeRenewal", "LoadingList")
 	return true
 
 
@@ -3344,7 +3349,7 @@ func SendModifyPrivateShopPacket() -> bool:
 
 # PythonNetworkStreamPhaseGame.cpp:6526 CPythonNetworkStream::SendItemPriceChangePrivateShopPacket
 func SendItemPriceChangePrivateShopPacket(wPos: int, llGold: int, dwCheque: int) -> bool:
-	if not SendPacket("TPacketCGPrivateShop", {"bHeader": Packet.HEADER_CG_PRIVATE_SHOP, "bSubHeader": 9}):
+	if not SendPacket("TPacketCGPrivateShop", {"bHeader": Packet.HEADER_CG_PRIVATE_SHOP, "bSubHeader": 10}):
 		return false
 	if not SendPacket("TPacketCGPrivateShopItemPriceChange", {"wPos": wPos & 0xFFFF, "TPrice": {"llGold": llGold, "dwCheque": dwCheque}}):
 		return false
@@ -3353,7 +3358,7 @@ func SendItemPriceChangePrivateShopPacket(wPos: int, llGold: int, dwCheque: int)
 
 # PythonNetworkStreamPhaseGame.cpp:6546 CPythonNetworkStream::SendItemMovePrivateShopPacket
 func SendItemMovePrivateShopPacket(wPos: int, wChangePos: int) -> bool:
-	if not SendPacket("TPacketCGPrivateShop", {"bHeader": Packet.HEADER_CG_PRIVATE_SHOP, "bSubHeader": 10}):
+	if not SendPacket("TPacketCGPrivateShop", {"bHeader": Packet.HEADER_CG_PRIVATE_SHOP, "bSubHeader": 11}):
 		return false
 	if not SendPacket("TPacketCGPrivateShopItemMove", {"wPos": wPos & 0xFFFF, "wChangePos": wChangePos & 0xFFFF}):
 		return false
@@ -3362,7 +3367,7 @@ func SendItemMovePrivateShopPacket(wPos: int, wChangePos: int) -> bool:
 
 # PythonNetworkStreamPhaseGame.cpp:6565 CPythonNetworkStream::SendItemCheckinPrivateShopPacket
 func SendItemCheckinPrivateShopPacket(wSrcPos: int, wSrcWindow: int, llGold: int, dwCheque: int, iDstPos: int = -1) -> bool:
-	if not SendPacket("TPacketCGPrivateShop", {"bHeader": Packet.HEADER_CG_PRIVATE_SHOP, "bSubHeader": 11}):
+	if not SendPacket("TPacketCGPrivateShop", {"bHeader": Packet.HEADER_CG_PRIVATE_SHOP, "bSubHeader": 12}):
 		return false
 	if not SendPacket("TPacketCGPrivateShopItemCheckin", {
 		"TSrcPos": {"window_type": wSrcWindow & 0xFF, "cell": wSrcPos & 0xFFFF},
@@ -3375,7 +3380,7 @@ func SendItemCheckinPrivateShopPacket(wSrcPos: int, wSrcWindow: int, llGold: int
 
 # PythonNetworkStreamPhaseGame.cpp:6587 CPythonNetworkStream::SendItemCheckoutPrivateShopPacket
 func SendItemCheckoutPrivateShopPacket(wSrcPos: int, iDstPos: int = -1) -> bool:
-	if not SendPacket("TPacketCGPrivateShop", {"bHeader": Packet.HEADER_CG_PRIVATE_SHOP, "bSubHeader": 12}):
+	if not SendPacket("TPacketCGPrivateShop", {"bHeader": Packet.HEADER_CG_PRIVATE_SHOP, "bSubHeader": 13}):
 		return false
 	if not SendPacket("TPacketCGPrivateShopItemCheckout", {"wSrcPos": wSrcPos & 0xFFFF, "iDstPos": iDstPos}):
 		return false
@@ -3384,7 +3389,7 @@ func SendItemCheckoutPrivateShopPacket(wSrcPos: int, iDstPos: int = -1) -> bool:
 
 # PythonNetworkStreamPhaseGame.cpp:6606 CPythonNetworkStream::SendTitleChangePrivateShopPacket
 func SendTitleChangePrivateShopPacket(c_szTitle: String) -> bool:
-	if not SendPacket("TPacketCGPrivateShop", {"bHeader": Packet.HEADER_CG_PRIVATE_SHOP, "bSubHeader": 13}):
+	if not SendPacket("TPacketCGPrivateShop", {"bHeader": Packet.HEADER_CG_PRIVATE_SHOP, "bSubHeader": 14}):
 		return false
 	var buf := PackedByteArray()
 	buf.resize(33)
@@ -3398,21 +3403,21 @@ func SendTitleChangePrivateShopPacket(c_szTitle: String) -> bool:
 
 # PythonNetworkStreamPhaseGame.cpp:6624 CPythonNetworkStream::SendPrivateShopWarpRequest
 func SendPrivateShopWarpRequest() -> bool:
-	if not SendPacket("TPacketCGPrivateShop", {"bHeader": Packet.HEADER_CG_PRIVATE_SHOP, "bSubHeader": 14}):
+	if not SendPacket("TPacketCGPrivateShop", {"bHeader": Packet.HEADER_CG_PRIVATE_SHOP, "bSubHeader": 15}):
 		return false
 	return SendSequence()
 
 
 # PythonNetworkStreamPhaseGame.cpp:6636 CPythonNetworkStream::SendClosePrivateShopSearchPacket
 func SendClosePrivateShopSearchPacket() -> bool:
-	if not SendPacket("TPacketCGPrivateShop", {"bHeader": Packet.HEADER_CG_PRIVATE_SHOP, "bSubHeader": 15}):
+	if not SendPacket("TPacketCGPrivateShop", {"bHeader": Packet.HEADER_CG_PRIVATE_SHOP, "bSubHeader": 17}):
 		return false
 	return SendSequence()
 
 
 # PythonNetworkStreamPhaseGame.cpp:6648 CPythonNetworkStream::SendPrivateShopSearchPacket
 func SendPrivateShopSearchPacket(pPacket: Dictionary) -> bool:
-	if not SendPacket("TPacketCGPrivateShop", {"bHeader": Packet.HEADER_CG_PRIVATE_SHOP, "bSubHeader": 16}):
+	if not SendPacket("TPacketCGPrivateShop", {"bHeader": Packet.HEADER_CG_PRIVATE_SHOP, "bSubHeader": 18}):
 		return false
 	if not SendPacket("TPacketCGPrivateShopSearch", pPacket):
 		return false
@@ -3421,7 +3426,7 @@ func SendPrivateShopSearchPacket(pPacket: Dictionary) -> bool:
 
 # PythonNetworkStreamPhaseGame.cpp:6663 CPythonNetworkStream::SendPrivateShopSearchBuyPacket
 func SendPrivateShopSearchBuyPacket(pSelectedItem: Dictionary) -> bool:
-	if not SendPacket("TPacketCGPrivateShop", {"bHeader": Packet.HEADER_CG_PRIVATE_SHOP, "bSubHeader": 17}):
+	if not SendPacket("TPacketCGPrivateShop", {"bHeader": Packet.HEADER_CG_PRIVATE_SHOP, "bSubHeader": 19}):
 		return false
 	if not SendPacket("TPacketCGPrivateShopSearchBuy", pSelectedItem):
 		return false
@@ -3430,14 +3435,14 @@ func SendPrivateShopSearchBuyPacket(pSelectedItem: Dictionary) -> bool:
 
 # PythonNetworkStreamPhaseGame.cpp:6695 CPythonNetworkStream::SendPrivateShopMarketItemPriceDataReqPacket
 func SendPrivateShopMarketItemPriceDataReqPacket() -> bool:
-	if not SendPacket("TPacketCGPrivateShop", {"bHeader": Packet.HEADER_CG_PRIVATE_SHOP, "bSubHeader": 18}):
+	if not SendPacket("TPacketCGPrivateShop", {"bHeader": Packet.HEADER_CG_PRIVATE_SHOP, "bSubHeader": 20}):
 		return false
 	return SendSequence()
 
 
 # PythonNetworkStreamPhaseGame.cpp:6707 CPythonNetworkStream::SendPrivateShopMarketItemPriceReqPacket
 func SendPrivateShopMarketItemPriceReqPacket(dwVnum: int) -> bool:
-	if not SendPacket("TPacketCGPrivateShop", {"bHeader": Packet.HEADER_CG_PRIVATE_SHOP, "bSubHeader": 19}):
+	if not SendPacket("TPacketCGPrivateShop", {"bHeader": Packet.HEADER_CG_PRIVATE_SHOP, "bSubHeader": 21}):
 		return false
 	var payload := PackedByteArray()
 	payload.resize(4)
@@ -3449,7 +3454,7 @@ func SendPrivateShopMarketItemPriceReqPacket(dwVnum: int) -> bool:
 
 # PythonNetworkStreamPhaseGame.cpp:6724 CPythonNetworkStream::SendPrivateShopSlotUnlockRequest
 func SendPrivateShopSlotUnlockRequest(wSrcPos: int) -> bool:
-	if not SendPacket("TPacketCGPrivateShop", {"bHeader": Packet.HEADER_CG_PRIVATE_SHOP, "bSubHeader": 20}):
+	if not SendPacket("TPacketCGPrivateShop", {"bHeader": Packet.HEADER_CG_PRIVATE_SHOP, "bSubHeader": 16}):
 		return false
 	var payload := PackedByteArray()
 	payload.resize(2)
@@ -3457,7 +3462,6 @@ func SendPrivateShopSlotUnlockRequest(wSrcPos: int) -> bool:
 	if not Send(payload):
 		return false
 	return SendSequence()
-
 
 # PythonNetworkStreamPhaseGame.cpp:6739 CPythonNetworkStream::RecvPrivateShop
 func RecvPrivateShop() -> bool:
@@ -3486,16 +3490,80 @@ func RecvSwitchbotPacket() -> bool:
 	var body := RecvBytes(rem) if rem > 0 else PackedByteArray()
 	if body.size() < rem:
 		return false
-	_CallInstance("CPythonSwitchbot", "RecvSwitchbotPacket", [int(pkt["subheader"]), int(pkt["slot"]), body])
-	_CallPhaseWnd(PHASE_WINDOW_GAME, "RefreshSwitchbotWindow")
+	var sub := int(pkt["subheader"])
+	if sub == 0: # SUBHEADER_GC_SWITCHBOT_UPDATE (TSwitchbotTable = 184 bytes)
+		if body.size() != 184:
+			return false
+		var off := 0
+		var player_id := body.decode_u32(off); off += 4
+		var active: Array = []
+		for _i in 5:
+			active.append(body[off] != 0); off += 1
+		var finished: Array = []
+		for _i in 5:
+			finished.append(body[off] != 0); off += 1
+		var items: Array = []
+		for _i in 5:
+			items.append(body.decode_u32(off)); off += 4
+		var alternatives: Array = []
+		for _s in 5:
+			var slot_alts: Array = []
+			for _a in 2:
+				var attrs: Array = []
+				for _k in 5:
+					var bType := int(body[off]); off += 1
+					var sValue := body.decode_s16(off); off += 2
+					attrs.append({"bType": bType, "sValue": sValue})
+				slot_alts.append(attrs)
+			alternatives.append(slot_alts)
+		var table := {
+			"player_id": player_id,
+			"active": active,
+			"finished": finished,
+			"items": items,
+			"alternatives": alternatives,
+		}
+		_CallInstance("CPythonSwitchbot", "Update", [table])
+		_CallPhaseWnd(PHASE_WINDOW_GAME, "RefreshSwitchbotWindow")
+	elif sub == 1: # SUBHEADER_GC_SWITCHBOT_UPDATE_ITEM (TSwitchbotUpdateItem = 48 bytes)
+		if body.size() != 48:
+			return false
+		var off := 0
+		var slot := int(body[off]); off += 1
+		var _vnum := int(body[off]); off += 1
+		var count := int(body[off]); off += 1
+		var cell := GameType.TItemPos(GameType.SWITCHBOT, slot)
+		_CallInstance("CPythonPlayer", "SetItemCount", [cell, count])
+		for i in 6:
+			var sock := body.decode_s32(off); off += 4
+			_CallInstance("CPythonPlayer", "SetItemMetinSocket", [cell, i, sock])
+		for j in 7:
+			var bType := int(body[off]); off += 1
+			var sValue := body.decode_s16(off); off += 2
+			_CallInstance("CPythonPlayer", "SetItemAttribute", [cell, j, bType, sValue])
+		_CallPhaseWnd(PHASE_WINDOW_GAME, "RefreshSwitchbotItem", [slot])
+	elif sub == 2: # SUBHEADER_GC_SWITCHBOT_SEND_ATTRIBUTE_INFORMATION (N * 9 bytes)
+		_CallInstance("CPythonSwitchbot", "ClearAttributeMap")
+		var off := 0
+		while off + 9 <= body.size():
+			var attr_set := int(body[off]); off += 1
+			var apply_num := body.decode_s32(off); off += 4
+			var max_value := body.decode_s32(off); off += 4
+			_CallInstance("CPythonSwitchbot", "AddAttributeToMap", [attr_set, apply_num, max_value])
 	return true
 
 
 # PythonNetworkStreamPhaseGame.cpp:7191 CPythonNetworkStream::SendSwitchbotStartPacket
 func SendSwitchbotStartPacket(slot: int, alternatives: Array) -> bool:
 	var body := PackedByteArray()
-	for alt: Dictionary in alternatives:
-		var attrs: Array = alt.get("attributes", [])
+	for a_idx in 2:
+		var attrs: Array = []
+		if a_idx < alternatives.size():
+			var alt: Variant = alternatives[a_idx]
+			if alt is Array:
+				attrs = alt
+			elif alt is Dictionary:
+				attrs = alt.get("attributes", [])
 		for i in 5:
 			var a: Dictionary = attrs[i] if i < attrs.size() and attrs[i] is Dictionary else {"bType": 0, "sValue": 0}
 			body.append_array(Packet.Encode("TPlayerItemAttribute", a))
@@ -3509,7 +3577,6 @@ func SendSwitchbotStartPacket(slot: int, alternatives: Array) -> bool:
 	if not body.is_empty() and not Send(body):
 		return false
 	return SendSequence()
-
 
 # PythonNetworkStreamPhaseGame.cpp:7215 CPythonNetworkStream::SendSwitchbotStopPacket
 func SendSwitchbotStopPacket(slot: int) -> bool:
@@ -3541,18 +3608,32 @@ func RecvEventInformation() -> bool:
 	var rem := int(pkt["wSize"]) - Packet.SizeOf("TPacketGCEventInfo")
 	if rem < 0:
 		return false
+	var server_ts: int = int(_CallInstance("CPythonApplication", "GetServerTimeStamp", [], 0))
+	var client_ts: int = int(Time.get_unix_time_from_system())
+	var delta_ts: int = (client_ts - server_ts) if server_ts > 0 else 0
 	var entrySize := Packet.SizeOf("TPacketEventData")
 	var count := rem / entrySize
+	var event_vec: Array = []
 	for _i in count:
 		var ev := RecvPacket("TPacketEventData")
 		if ev.is_empty():
 			return false
-		_CallPhaseWnd(PHASE_WINDOW_GAME, "BINARY_EventInfo", [ev])
+		var table := CPythonGameEventManager.TEventTable.new()
+		table.dwID = int(ev.get("dwID", 0))
+		table.bType = int(ev.get("bType", 0))
+		table.startTime = int(ev.get("startTime", 0)) + delta_ts
+		table.endTime = int(ev.get("endTime", 0)) + delta_ts
+		table.iValue0 = int(ev.get("iValue0", 0))
+		table.iValue1 = int(ev.get("iValue1", 0))
+		table.bCompleted = int(ev.get("bCompleted", 0)) != 0
+		event_vec.append(table)
 	var trailing := rem % entrySize
 	if trailing > 0:
 		Recv(trailing)
+	_CallInstance("CPythonGameEventManager", "SetRequestEventData", [true])
+	_CallInstance("CPythonGameEventManager", "AddEventData", [event_vec])
+	_CallPhaseWnd(PHASE_WINDOW_GAME, "BINARY_OpenInGameEvent")
 	return true
-
 
 # PythonNetworkStreamPhaseGame.cpp:7298 CPythonNetworkStream::RecvEventReload
 func RecvEventReload() -> bool:

@@ -471,14 +471,15 @@ func _test_shop_exchange_packets() -> void:
 func _test_party_guild_messenger_packets() -> void:
 	var inst := _make(["GetNameString"], {"GetNameString": "Leader"})
 	_double("CPythonCharacterManager", ["GetInstancePtr"], {"GetInstancePtr": inst})
-	var msg := _double("CPythonMessenger", ["OnFriendLogin", "OnFriendLogout", "RemoveFriend"])
+	var msg := _double("CPythonMessenger", ["OnFriendLogin", "OnFriendLogout", "RemoveFriend", "OnTeamLogin"])
 	var player := _double("CPythonPlayer", ["AppendPartyMember", "GetPartyMemberPtr", "UpdatePartyMemberInfo", "UpdatePartyMemberAffect", "LinkPartyMember", "UnlinkPartyMember", "IsMainCharacterIndex"], {"GetPartyMemberPtr": true})
 	var guild := _double("CPythonGuild", ["ChangeGuildMemberOnline", "SetGuildMoney"])
 	var s := _stream()
 	var w := _wnd(s, ["RecvPartyInviteQuestion", "AddPartyMember", "UpdatePartyMemberInfo", "RemovePartyMember", "LinkPartyMember", "UnlinkPartyMember", "ChangePartyParameter", "AskGuildName", "RefreshTargetBoardByName"])
 
 	var nameBytes := _bytes("Bob")
-	var mLogin := _rec("TPacketGCMessenger", {"header": Packet.HEADER_GC_MESSENGER, "size": Packet.SizeOf("TPacketGCMessenger") + 1 + nameBytes.size(), "subheader": 1}) + PackedByteArray([nameBytes.size()]) + nameBytes
+	var mLogin := _rec("TPacketGCMessenger", {"header": Packet.HEADER_GC_MESSENGER, "size": Packet.SizeOf("TPacketGCMessenger") + 1 + nameBytes.size(), "subheader": 4}) + PackedByteArray([nameBytes.size()]) + nameBytes
+	var mTeam := _rec("TPacketGCMessenger", {"header": Packet.HEADER_GC_MESSENGER, "size": Packet.SizeOf("TPacketGCMessenger") + 1 + nameBytes.size(), "subheader": 1}) + PackedByteArray([nameBytes.size()]) + nameBytes
 	var pInv := _rec("TPacketGCPartyInvite", {"header": Packet.HEADER_GC_PARTY_INVITE, "leader_pid": 10})
 	var pAdd := _rec("TPacketGCPartyAdd", {"header": Packet.HEADER_GC_PARTY_ADD, "pid": 10, "name": _bytes("Leader")})
 	var pUpd := _rec("TPacketGCPartyUpdate", {"header": Packet.HEADER_GC_PARTY_UPDATE, "pid": 10, "state": 1, "percent_hp": 90})
@@ -488,8 +489,8 @@ func _test_party_guild_messenger_packets() -> void:
 	var pPar := _rec("TPacketGCPartyParameter", {"bHeader": Packet.HEADER_GC_PARTY_PARAMETER, "bDistributeMode": 1})
 	var gReq := _rec("TPacketGCBlank", {"header": Packet.HEADER_GC_REQUEST_MAKE_GUILD})
 	var gMon := _rec("TPacketGCGuild", {"header": Packet.HEADER_GC_GUILD, "size": Packet.SizeOf("TPacketGCGuild") + 4, "subheader": 20}) + PackedByteArray([100, 0, 0, 0])
-	_check(_game(s, mLogin + pInv + pAdd + pUpd + pRem + pLnk + pUnl + pPar + gReq + gMon) == 0, "messenger/party/guild packets consumed")
-	_check(_calls(msg, "OnFriendLogin").size() == 1, "OnFriendLogin called")
+	_check(_game(s, mLogin + mTeam + pInv + pAdd + pUpd + pRem + pLnk + pUnl + pPar + gReq + gMon) == 0, "messenger/party/guild packets consumed")
+	_check(_calls(msg, "OnFriendLogin").size() == 1 and _calls(msg, "OnTeamLogin").size() == 1, "OnFriendLogin and OnTeamLogin called")
 	_check(_calls(player, "AppendPartyMember").size() == 1, "AppendPartyMember called")
 	_check(_calls(guild, "SetGuildMoney").size() == 1 and _calls(w, "AskGuildName").size() == 1, "guild callbacks")
 
@@ -549,10 +550,10 @@ func _test_prodomo_systems_packets() -> void:
 	var inst := _make(["CanAct"], {"CanAct": true})
 	_double("CPythonCharacterManager", ["GetMainInstancePtr"], {"GetMainInstancePtr": inst})
 	var s := _stream()
-	var w := _wnd(s, ["ActSash", "BINARY_CUBE_RENEWAL_OPEN", "ActChangeLook", "BINARY_OpenDragonSoulAttrChangeWindow", "BINARY_DragonSoulAttrChangeResult", "CloseAuraWindow", "BINARY_RefineElement", "BINARY_DailyGift", "RefreshBiologistWindow", "BINARY_PremiumPlayersOpen", "BINARY_ReloadLanguage", "RefreshSwitchbotWindow", "BINARY_EventReload", "BINARY_EventKWScore", "BINARY_WorldBoss"])
+	var w := _wnd(s, ["ActSash", "BINARY_CUBE_RENEWAL_OPEN", "ActChangeLook", "BINARY_OpenDragonSoulAttrChangeWindow", "BINARY_DragonSoulAttrChangeResult", "CloseAuraWindow", "BINARY_RefineElement", "BINARY_DailyGift", "RefreshBiologistWindow", "BINARY_PremiumPlayersOpen", "BINARY_ReloadLanguage", "RefreshSwitchbotWindow", "BINARY_OpenInGameEvent", "BINARY_EventReload", "BINARY_EventKWScore", "BINARY_WorldBoss"])
 
 	var pSash := _rec("TPacketSash", {"header": Packet.HEADER_GC_SASH, "subheader": 0})
-	var pCube := _rec("TPacketGCCubeRenewalReceive", {"header": Packet.HEADER_GC_CUBE_RENEWAL, "subheader": 2})
+	var pCube := _rec("TPacketGCCubeRenewalReceive", {"header": Packet.HEADER_GC_CUBE_RENEWAL, "subheader": 1}) + _rec("TPacketGCCubeRenewalReceive", {"header": Packet.HEADER_GC_CUBE_RENEWAL, "subheader": 2}) + _rec("TPacketGCCubeRenewalReceive", {"header": Packet.HEADER_GC_CUBE_RENEWAL, "subheader": 3}) + _rec("TPacketGCCubeRenewalReceive", {"header": Packet.HEADER_GC_CUBE_RENEWAL, "subheader": 0})
 	var pCl := _rec("TPacketChangeLook", {"header": Packet.HEADER_GC_CL, "subheader": 0})
 	var pDsOpen := _rec("TPacketGCOpenDragonSoulChangeAttr", {"header": Packet.HEADER_GC_DS_PLUS_CHANGE_ATTR_OPEN})
 	var pDsRes := _rec("TPacketGCDragonSoulChangeAttrResult", {"header": Packet.HEADER_GC_DS_PLUS_CHANGE_ATTR_RESULT, "result": 1})
@@ -563,7 +564,8 @@ func _test_prodomo_systems_packets() -> void:
 	var pPrem := _rec("TPacketGCPremiumPlayers", {"byHeader": Packet.HEADER_GC_PREMIUM_PLAYERS, "bySubHeader": 0})
 	var pLang := _rec("TPacketChangeLanguage", {"bHeader": Packet.HEADER_GC_REQUEST_CHANGE_LANGUAGE, "bLanguage": 4})
 	var pPShop := _rec("TPacketGCPrivateShop", {"bHeader": Packet.HEADER_GC_PRIVATE_SHOP, "wSize": Packet.SizeOf("TPacketGCPrivateShop"), "bSubHeader": 0})
-	var pSw := _rec("TPacketGCSwitchbot", {"header": Packet.HEADER_GC_SWITCHBOT, "size": Packet.SizeOf("TPacketGCSwitchbot"), "subheader": 0, "slot": 0})
+	var sw_body := PackedByteArray(); sw_body.resize(184)
+	var pSw := _rec("TPacketGCSwitchbot", {"header": Packet.HEADER_GC_SWITCHBOT, "size": Packet.SizeOf("TPacketGCSwitchbot") + 184, "subheader": 0, "slot": 0}) + sw_body
 	var pEvInfo := _rec("TPacketGCEventInfo", {"bHeader": Packet.HEADER_GC_EVENT_INFO, "wSize": Packet.SizeOf("TPacketGCEventInfo")})
 	var pEvRel := _rec("TPacketGCEventReload", {"bHeader": Packet.HEADER_GC_EVENT_RELOAD})
 	var pEvKw := _rec("TPacketGCEventKWScore", {"bHeader": Packet.HEADER_GC_EVENT_KW_SCORE, "wKingdomScores": [1, 2, 3]})

@@ -499,3 +499,272 @@ func GetTitleDeco(index: int) -> Variant:
 	if index < 0 or index >= m_vec_titleDeco.size():
 		return null
 	return m_vec_titleDeco[index]
+
+
+# Packet.h:3413 EPrivateShopGCSubheader
+const SUBHEADER_GC_PRIVATE_SHOP_ADD_ENTITY := 0
+const SUBHEADER_GC_PRIVATE_SHOP_DEL_ENTITY := 1
+const SUBHEADER_GC_PRIVATE_SHOP_TITLE := 2
+const SUBHEADER_GC_PRIVATE_SHOP_LOAD := 3
+const SUBHEADER_GC_PRIVATE_SHOP_SET_ITEM := 4
+const SUBHEADER_GC_PRIVATE_SHOP_SET_SALE := 5
+const SUBHEADER_GC_PRIVATE_SHOP_BALANCE_UPDATE := 6
+const SUBHEADER_GC_PRIVATE_SHOP_OPEN_PANEL := 7
+const SUBHEADER_GC_PRIVATE_SHOP_CLOSE_PANEL := 8
+const SUBHEADER_GC_PRIVATE_SHOP_CLOSE := 9
+const SUBHEADER_GC_PRIVATE_SHOP_START := 10
+const SUBHEADER_GC_PRIVATE_SHOP_END := 11
+const SUBHEADER_GC_PRIVATE_SHOP_REMOVE_ITEM := 12
+const SUBHEADER_GC_PRIVATE_SHOP_REMOVE_MY_ITEM := 13
+const SUBHEADER_GC_PRIVATE_SHOP_ADD_ITEM := 14
+const SUBHEADER_GC_PRIVATE_SHOP_STATE_UPDATE := 15
+const SUBHEADER_GC_PRIVATE_SHOP_WITHDRAW := 16
+const SUBHEADER_GC_PRIVATE_SHOP_ITEM_PRICE_CHANGE := 17
+const SUBHEADER_GC_PRIVATE_SHOP_ITEM_MOVE := 18
+const SUBHEADER_GC_PRIVATE_SHOP_TITLE_CHANGE := 19
+const SUBHEADER_GC_PRIVATE_SHOP_UNLOCKED_SLOTS_CHANGE := 20
+const SUBHEADER_GC_PRIVATE_SHOP_SEARCH_OPEN_LOOK_MODE := 21
+const SUBHEADER_GC_PRIVATE_SHOP_SEARCH_OPEN_TRADE_MODE := 22
+const SUBHEADER_GC_PRIVATE_SHOP_SEARCH_RESULT := 23
+const SUBHEADER_GC_PRIVATE_SHOP_SEARCH_UPDATE := 24
+const SUBHEADER_GC_PRIVATE_SHOP_MARKET_ITEM_PRICE_DATA_RESULT := 25
+const SUBHEADER_GC_PRIVATE_SHOP_MARKET_ITEM_PRICE_RESULT := 26
+
+
+func _call_game(method: String, args: Array = []) -> void:
+	var ns: Object = _get_network_stream()
+	if ns != null and ns.has_method("_CallPhaseWnd"):
+		ns.call("_CallPhaseWnd", CPythonNetworkStream.PHASE_WINDOW_GAME, method, args)
+
+
+# PythonNetworkStreamPhaseGame.cpp:6739-7108 CPythonNetworkStream::RecvPrivateShop subheader dispatch
+func RecvPrivateShop(sub_header: int, body: PackedByteArray) -> void:
+	match sub_header:
+		SUBHEADER_GC_PRIVATE_SHOP_ADD_ENTITY:
+			var sz := Packet.SizeOf("TPacketGCPrivateShopAddEntity")
+			if body.size() < sz:
+				return
+			var p := Packet.Decode("TPacketGCPrivateShopAddEntity", body, 0)
+			var lx := int(p["lX"])
+			var ly := int(p["lY"])
+			var ns: Object = _get_network_stream()
+			if ns != null and ns.has_method("__GlobalPositionToLocalPosition"):
+				var pos := [lx, ly]
+				ns.call("__GlobalPositionToLocalPosition", pos)
+				lx = int(pos[0])
+				ly = int(pos[1])
+			var vid := int(p["dwVID"])
+			var vnum := int(p["dwVnum"])
+			var owner_name := Packet.CString(p["szName"])
+			var title := Packet.CString(p["szTitle"])
+			var title_type := int(p["bTitleType"])
+			CPythonPrivateShopManager.Instance().CreatePrivateShopInstance(
+				vid, vnum, owner_name, float(lx), float(ly), float(int(p["lZ"])))
+			_call_game("AddPrivateShopTitleBoard", [vid, title, title_type])
+
+		SUBHEADER_GC_PRIVATE_SHOP_DEL_ENTITY:
+			if body.size() < 4:
+				return
+			var vid := body.decode_u32(0)
+			CPythonPrivateShopManager.Instance().DeletePrivateShopInstance(vid)
+			_call_game("RemovePrivateShopTitleBoard", [vid])
+
+		SUBHEADER_GC_PRIVATE_SHOP_TITLE:
+			var sz := Packet.SizeOf("TPacketGCPrivateShopTitle")
+			if body.size() < sz:
+				return
+			var p := Packet.Decode("TPacketGCPrivateShopTitle", body, 0)
+			var vid := int(p["dwVID"])
+			var title := Packet.CString(p["szTitle"])
+			if title.is_empty():
+				_call_game("RemovePrivateShopTitleBoard", [vid])
+			else:
+				_call_game("AddPrivateShopTitleBoard", [vid, title, int(p["bTitleType"])])
+
+		SUBHEADER_GC_PRIVATE_SHOP_LOAD:
+			var sz := Packet.SizeOf("TPacketGCPrivateShopLoad")
+			if body.size() < sz:
+				return
+			var p := Packet.Decode("TPacketGCPrivateShopLoad", body, 0)
+			ClearPrivateShopStock()
+			SetGold(int(p["llGold"]))
+			SetCheque(int(p["dwCheque"]))
+			SetLocation(int(p["lX"]), int(p["lY"]), int(p["bChannel"]))
+			SetMyTitle(Packet.CString(p["szTitle"]))
+			SetMyState(int(p["bState"]))
+			SetMyPageCount(int(p["bPageCount"]))
+
+		SUBHEADER_GC_PRIVATE_SHOP_SET_ITEM:
+			var sz := Packet.SizeOf("TPrivateShopItemData")
+			if body.size() < sz:
+				return
+			SetItemData(Packet.Decode("TPrivateShopItemData", body, 0), true)
+
+		SUBHEADER_GC_PRIVATE_SHOP_SET_SALE:
+			var sz := Packet.SizeOf("TPrivateShopSaleData")
+			if body.size() < sz:
+				return
+			var p := Packet.Decode("TPrivateShopSaleData", body, 0)
+			p["szCustomer"] = Packet.CString(p["szCustomer"])
+			SetSaleItemData(p)
+
+		SUBHEADER_GC_PRIVATE_SHOP_BALANCE_UPDATE:
+			var sz := Packet.SizeOf("TPacketGCPrivateShopBalanceUpdate")
+			if body.size() < sz:
+				return
+			var p := Packet.Decode("TPacketGCPrivateShopBalanceUpdate", body, 0)
+			var price: Dictionary = p["TPrice"]
+			ChangeGold(int(price["llGold"]))
+			ChangeCheque(int(price["dwCheque"]))
+
+		SUBHEADER_GC_PRIVATE_SHOP_OPEN_PANEL:
+			SetMainPlayerPrivateShop(true)
+			_call_game("OpenPrivateShopPanel", [])
+
+		SUBHEADER_GC_PRIVATE_SHOP_CLOSE_PANEL:
+			_call_game("ClosePrivateShopPanel", [])
+
+		SUBHEADER_GC_PRIVATE_SHOP_CLOSE:
+			ClearMyPrivateShop()
+			_call_game("ClosePrivateShopPanel", [])
+
+		SUBHEADER_GC_PRIVATE_SHOP_START:
+			var sz := Packet.SizeOf("TPacketGCPrivateShopOpen")
+			if body.size() < sz:
+				return
+			var p := Packet.Decode("TPacketGCPrivateShopOpen", body, 0)
+			Clear()
+			SetTitle(Packet.CString(p["szTitle"]))
+			SetState(int(p["bState"]))
+			SetPageCount(int(p["bPageCount"]))
+			SetUnlockedSlots(int(p["wUnlockedSlots"]))
+			SetActiveVID(int(p["dwVID"]))
+			SetMainPlayerPrivateShop(false)
+			var items: Array = p["aItems"]
+			for item_d in items:
+				if item_d is Dictionary and int(item_d.get("dwVnum", 0)) != 0:
+					SetItemData(item_d, false)
+			_call_game("OpenPrivateShopPanel", [])
+
+		SUBHEADER_GC_PRIVATE_SHOP_END:
+			Clear()
+			_call_game("ClosePrivateShopPanel", [])
+
+		SUBHEADER_GC_PRIVATE_SHOP_REMOVE_ITEM:
+			if body.size() < 2:
+				return
+			RemoveItemData(body.decode_u16(0), false)
+
+		SUBHEADER_GC_PRIVATE_SHOP_REMOVE_MY_ITEM:
+			if body.size() < 2:
+				return
+			RemoveItemData(body.decode_u16(0), true)
+
+		SUBHEADER_GC_PRIVATE_SHOP_ADD_ITEM:
+			var sz := Packet.SizeOf("TPrivateShopItemData")
+			if body.size() < sz:
+				return
+			SetItemData(Packet.Decode("TPrivateShopItemData", body, 0), false)
+
+		SUBHEADER_GC_PRIVATE_SHOP_STATE_UPDATE:
+			var sz := Packet.SizeOf("TPacketGCPrivateStateUpdate")
+			if body.size() < sz:
+				return
+			var p := Packet.Decode("TPacketGCPrivateStateUpdate", body, 0)
+			var bState := int(p["bState"])
+			if int(p["bIsMainPlayerPrivateShop"]) != 0:
+				SetMyState(bState)
+				if bState == STATE_MODIFY and not IsMarketItemPriceDataLoaded():
+					var ns: Object = _get_network_stream()
+					if ns != null and ns.has_method("SendPrivateShopMarketItemPriceDataReqPacket"):
+						ns.call("SendPrivateShopMarketItemPriceDataReqPacket")
+			else:
+				SetState(bState)
+			_call_game("PrivateShopStateUpdate", [])
+
+		SUBHEADER_GC_PRIVATE_SHOP_WITHDRAW:
+			SetGold(0)
+			SetCheque(0)
+
+		SUBHEADER_GC_PRIVATE_SHOP_ITEM_PRICE_CHANGE:
+			var sz := Packet.SizeOf("TPacketGCPrivateShopItemPriceChange")
+			if body.size() < sz:
+				return
+			var p := Packet.Decode("TPacketGCPrivateShopItemPriceChange", body, 0)
+			var price: Dictionary = p["TPrice"]
+			ChangeItemPrice(int(p["wPos"]), int(price["llGold"]), int(price["dwCheque"]))
+
+		SUBHEADER_GC_PRIVATE_SHOP_ITEM_MOVE:
+			var sz := Packet.SizeOf("TPacketGCPrivateShopItemMove")
+			if body.size() < sz:
+				return
+			var p := Packet.Decode("TPacketGCPrivateShopItemMove", body, 0)
+			MoveItem(int(p["wPos"]), int(p["wChangePos"]))
+
+		SUBHEADER_GC_PRIVATE_SHOP_TITLE_CHANGE:
+			SetMyTitle(Packet.CString(body))
+
+		SUBHEADER_GC_PRIVATE_SHOP_UNLOCKED_SLOTS_CHANGE:
+			if body.size() < 2:
+				return
+			SetUnlockedSlots(body.decode_u16(0))
+
+		SUBHEADER_GC_PRIVATE_SHOP_SEARCH_OPEN_LOOK_MODE:
+			_call_game("OpenPrivateShopSearch", [0])
+
+		SUBHEADER_GC_PRIVATE_SHOP_SEARCH_OPEN_TRADE_MODE:
+			_call_game("OpenPrivateShopSearch", [1])
+
+		SUBHEADER_GC_PRIVATE_SHOP_SEARCH_RESULT:
+			var stride := Packet.SizeOf("TPrivateShopSearchData")
+			if stride <= 0 or body.size() < stride:
+				return
+			var off := 0
+			while off + stride <= body.size():
+				var item_d := Packet.Decode("TPrivateShopSearchData", body, off)
+				item_d["szOwnerName"] = Packet.CString(item_d["szOwnerName"])
+				SetSearchItemData(item_d)
+				off += stride
+			if GetResultPage() == 0:
+				SetResultPage(1)
+			_call_game("PrivateShopSearchRefresh", [])
+
+		SUBHEADER_GC_PRIVATE_SHOP_SEARCH_UPDATE:
+			var sz := Packet.SizeOf("TPacketGCPrivateShopSearchUpdate")
+			if body.size() < sz:
+				return
+			var p := Packet.Decode("TPacketGCPrivateShopSearchUpdate", body, 0)
+			var shop_id := int(p["dwShopID"])
+			var spec_pos := int(p["iSpecificItemPos"])
+			var bState := int(p["bState"])
+			if spec_pos < 0:
+				SetSearchItemDataState(shop_id, bState)
+				for i in range(m_vec_searchItem.size()):
+					if int(m_vec_searchItem[i].get("dwShopID", 0)) == shop_id:
+						_call_game("PrivateShopSearchUpdate", [i, bState])
+			else:
+				var idx := GetSearchItemDataPos(shop_id, spec_pos)
+				if idx != -1:
+					SetSearchItemDataState(shop_id, bState, spec_pos)
+					_call_game("PrivateShopSearchUpdate", [idx, bState])
+
+		SUBHEADER_GC_PRIVATE_SHOP_MARKET_ITEM_PRICE_DATA_RESULT:
+			var stride := Packet.SizeOf("TMarketItemPrice")
+			if stride <= 0:
+				return
+			var off := 0
+			while off + stride <= body.size():
+				var m := Packet.Decode("TMarketItemPrice", body, off)
+				var pr: Dictionary = m["TPrice"]
+				SetMarketItemPrice(int(m["dwVnum"]), int(pr["llGold"]), int(pr["dwCheque"]))
+				off += stride
+			SetMarketItemPriceDataLoaded(true)
+
+		SUBHEADER_GC_PRIVATE_SHOP_MARKET_ITEM_PRICE_RESULT:
+			var sz := Packet.SizeOf("TMarketItemPrice")
+			if body.size() < sz:
+				return
+			var m := Packet.Decode("TMarketItemPrice", body, 0)
+			var pr: Dictionary = m["TPrice"]
+			SetMarketItemPrice(int(m["dwVnum"]), int(pr["llGold"]), int(pr["dwCheque"]))
+			_call_game("AppendMarketItemPrice", [int(pr["llGold"]), int(pr["dwCheque"])])

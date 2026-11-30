@@ -506,18 +506,18 @@ func __PlayInventoryItemDropSound(uSlotPos: Dictionary) -> void:
 
 # PythonNetworkStreamPhaseGameItem.cpp:710 CPythonNetworkStream::__PlaySafeBoxItemDropSound
 func __PlaySafeBoxItemDropSound(uSlotPos: int) -> void:
-	var outItemID: Array = [0]
-	if not bool(_CallInstance("CPythonSafeBox", "GetSlotItemID", [uSlotPos, outItemID], false)):
+	var dwItemID := int(_CallInstance("CPythonSafeBox", "GetSlotItemID", [uSlotPos], 0))
+	if dwItemID == 0:
 		return
-	_CallInstance("CPythonItem", "PlayDropSound", [int(outItemID[0])])
+	_CallInstance("CPythonItem", "PlayDropSound", [dwItemID])
 
 
 # PythonNetworkStreamPhaseGameItem.cpp:721 CPythonNetworkStream::__PlayMallItemDropSound
 func __PlayMallItemDropSound(uSlotPos: int) -> void:
-	var outItemID: Array = [0]
-	if not bool(_CallInstance("CPythonSafeBox", "GetSlotMallItemID", [uSlotPos, outItemID], false)):
+	var dwItemID := int(_CallInstance("CPythonSafeBox", "GetSlotMallItemID", [uSlotPos], 0))
+	if dwItemID == 0:
 		return
-	_CallInstance("CPythonItem", "PlayDropSound", [int(outItemID[0])])
+	_CallInstance("CPythonItem", "PlayDropSound", [dwItemID])
 
 
 # PythonNetworkStreamPhaseGameItem.cpp:732 CPythonNetworkStream::SendItemMovePacket

@@ -253,6 +253,37 @@ func SetPrivateShopBuilderItem(invenType: int, invenPos: int, privateShopSlotInd
 	self.AppendSellingPrice(price, true)
 	self.ShowToolTip()
 
+
+# uitooltip.py:1872 ItemToolTip.SetPrivateShopItem
+func SetPrivateShopItem(slotIndex: int):
+	var itemVnum: int = int(privateShop.GetItemVnum(slotIndex))
+	if 0 == itemVnum:
+		return
+	self.ClearToolTip()
+	var metinSlot: Array = []
+	for i in range(int(player.METIN_SOCKET_MAX_NUM)):
+		metinSlot.append(privateShop.GetItemMetinSocket(slotIndex, i))
+	var attrSlot: Array = []
+	for i in range(int(player.ATTRIBUTE_SLOT_MAX_NUM)):
+		attrSlot.append(privateShop.GetItemAttribute(slotIndex, i))
+	self.AddItemData(itemVnum, metinSlot, attrSlot)
+	self.AppendSellingPrice(int(privateShop.GetItemPrice(slotIndex)), true)
+	self.ShowToolTip()
+
+# uitooltip.py:1915 ItemToolTip.SetPrivateShopSearchItem
+func SetPrivateShopSearchItem(slotIndex: int):
+	var itemVnum: int = int(privateShop.GetSearchItemVnum(slotIndex))
+	if 0 == itemVnum:
+		return
+	self.ClearToolTip()
+	var metinSlot: Array = []
+	for i in range(int(player.METIN_SOCKET_MAX_NUM)):
+		metinSlot.append(privateShop.GetSearchItemMetinSocket(slotIndex, i))
+	var attrSlot: Array = []
+	for i in range(int(player.ATTRIBUTE_SLOT_MAX_NUM)):
+		attrSlot.append(privateShop.GetSearchItemAttribute(slotIndex, i))
+	self.AddItemData(itemVnum, metinSlot, attrSlot)
+	self.ShowToolTip()
 # uitooltip.py:1891 ItemToolTip.SetSafeBoxItem
 func SetSafeBoxItem(slotIndex: int):
 	var itemVnum: int = int(safebox.GetItemID(slotIndex))

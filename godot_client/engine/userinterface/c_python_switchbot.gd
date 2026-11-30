@@ -203,7 +203,7 @@ func GetAttibuteSet(slot: int) -> int:
 	var plr: Object = _get_player()
 	if plr != null:
 		if plr.has_method("GetItemIndex"):
-			item_vnum = int(plr.call("GetItemIndex", SWITCHBOT_WINDOW, slot))
+			item_vnum = int(plr.call("GetItemIndex", GameType.TItemPos(SWITCHBOT_WINDOW, slot)))
 		elif plr.has_method("GetItemIndexByPos"):
 			item_vnum = int(plr.call("GetItemIndexByPos", SWITCHBOT_WINDOW, slot))
 	var item_mgr: Object = _get_item_manager()

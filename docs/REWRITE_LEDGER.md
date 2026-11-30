@@ -59464,3 +59464,158 @@ Rust gates (`tools/gates.sh` inside `rust:1.100.0-bookworm`, `cargo 1.100.0` / `
 
 Parity: unchanged at 2,332 server rows (1,812 `ported`, 520 `unused`); 609 scenarios. Client
 Parity: 2,436 rows, 614 `ported`, 1,783 `partial`, 39 `unused`, 0 `missing`.
+
+## 753. G6 engine closure, all 4 G4 live exit criteria, full G5 1P/2P live E2E suites, Rust server parity fixes, and dead-row audit (2026-11-30)
+
+Closed Package G6 (`engine.md` 48 `ported`, 0 `partial`, 2 `unused`, 0 `missing`), proved all 4
+Package G4 exit criteria live against the real Rust `prodomo` binary, built and ran full single-
+and two-client live E2E suites covering all 5 Package G5 system families, fixed 3 Rust server
+parity bugs and multiple Godot client bugs surfaced by live gameplay, audited dead rows against
+frozen `client/` and `server/` with positive and negative controls, and verified the codesigned
+macOS `.app` bundle from `/tmp`.
+
+- **Package G6 closed (`engine.md`: 48 `ported`, 0 `partial`, 2 `unused`, 0 `missing`):**
+  - `godot_client/engine/gamelib/c_game_event_manager.gd`: ported `CGameEventManager`
+    (`GameEventManager.cpp:27` center-position sign `(+x, -y, +z)`, range-culled
+    `ProcessEventScreenWaving`, `ProcessEventScreenFlashing`, `Update`).
+  - `godot_client/engine/eterlib/c_graphic_base.gd` & `c_python_background.gd`: exposed default
+    index buffers (`CreateDefaultIndexBuffers`) and live `.msenv` / snow particle environment
+    hooks (`EnableSnow`, `DisableSnow`, `LoadEnvironment`).
+  - `godot_client/tests/engine_parity_runner.gd`: removed vacuous `_check(true)` assertions and
+    added direct behavioral assertions closing `engine.lib.buffers_shaders`, `engine.map.weather`,
+    and `engine.events`.
+- **All 4 Package G4 exit criteria live-proven (`godot_client/tests/test_live_g45_gameplay.gd`):**
+  - Exit #1 (combat swing & kill): `SPACE` combo swings against Wild Dog send `CG_ATTACK` on hit,
+    receive `GC_DAMAGE_INFO`, kill the mob via `GC_DEAD`, and grant EXP.
+  - Exit #2 (skill-up gate): skill-up is refused before selecting a skill group and succeeds once
+    a skill group is active (`GC_SKILL_LEVEL_NEW`).
+  - Exit #3 (multi-cell inventory): 2-cell and 3-cell items reserve vertical slots and refuse
+    overlapping placement in `InventoryWindow`.
+  - Exit #4 (spirit stone on weapon): dragging a spirit stone onto a socketed weapon sends
+    `CG_ITEM_USE_TO_ITEM` and fills the weapon socket (`GC_ITEM_SET`).
+  - Also exercises quickslot add/move/delete (`CG_QUICKSLOT_ADD/SWAP/DEL`), item move/drop/pickup
+    (`CG_ITEM_MOVE/DROP2/PICKUP`), hide costume flags, tooltips, affects, and clean `ESC` teardown.
+- **All 5 Package G5 system families live-gated (`tools/live_e2e_gate.sh`):**
+  - Added `godot_client/tests/test_live_g5_systems.gd` (Families C, D, E): 3D NPC quest dialog
+    (`CG_ON_CLICK` -> `GC_SCRIPT` -> `CG_SCRIPT_ANSWER`), Fishing (`CG_FISHING` -> `GC_FISHING`),
+    Refine (`CG_REFINE` -> `GC_REFINE_INFORMATION_NEW`), Dragon Soul (`O`, activate/deck/refine),
+    Cube Renewal (`GC_CUBE_RENEWAL` open + recipes + close), Sash, Change-Look, Aura, Attr67,
+    Switchbot (`F5`), Gaya, Biologist, Daily Gift, Premium Players, Language selection, Point
+    Reset, World Boss, Cards (`MiniGame`), and Dungeon Info.
+  - Added 2-client synchronized `godot_client/tests/test_live_g5_2p_social_commerce.gd` (Families A
+    and B, `PeerOne` + `PeerTwo` simultaneously connected over PM2V1): NPC Shop buy/sell, Safebox
+    unlock/checkin/checkout, Mall open/close, 2-player Exchange (gold + item + both accept),
+    2-player Private Shop (bundle -> `BuildPrivateShop` -> `GC_PRIVATE_SHOP` `ADD_ENTITY` title
+    board -> peer click/browse/buy -> host gold withdraw), 2-player Whisper, Party invite/accept/
+    disband (`GC_PARTY_REMOVE`), Messenger add/accept, Guild create/invite/join, and 2-player PvP
+    duel invite/accept (`PVPInstance`).
+- **Rust server parity bugs fixed (surfaced by live E2E; matching frozen `server/server/game/`):**
+  - `crates/prodomo/src/game_state/party.rs` (`delete_party`): matched `CParty::Destroy`
+    (`G/party.cpp:295-338`) by sending each online member its own `HEADER_GC_PARTY_REMOVE` and
+    `CHAT_TYPE_INFO` `"[LS;922]"` after `RemoveBonus` zeroes role points; updated the unit test and
+    3 `crates/prodomo/tests/parity.rs` party scenarios (`a_leader_disconnect_sends_the_near_home_and_the_relog_comes_home`,
+    `an_ungroup_line_quits_silently_or_loud_by_count`, `read_leave_remove`).
+  - `crates/prodomo/src/game_state/private_shop.rs` (`build_private_shop`): matched
+    `CHARACTER::CanHandleItem` (`G/char_item.cpp:213-247` / `G/char.cpp:11991`) via
+    `private_can_handle_item(vid)` so an open personal-shop build panel (`edits_private_shop`) does
+    not block `BuildPrivateShop` while observer mode, legacy bundle shop, refine, cube, sash,
+    changelook, and aura still block it.
+  - `crates/prodomo/src/game_state/cube.rs` (`open_cube`): replaced `self.storages.contains_key(&vid)`
+    with `self.safebox_open(vid)` matching `ch->IsOpenSafebox()` (`G/cuberenewal.cpp:336`) so a
+    closed safebox whose `AccountStorage` cache row remains for reload throttling does not
+    permanently block opening Cube Renewal; added regression scenario
+    `a_closed_safebox_does_not_block_cube_open` in `crates/prodomo/tests/parity.rs`.
+- **Godot client fixes surfaced by live 1P/2P gameplay:**
+  - `c_python_network_stream_phase_game.gd`, `c_python_network_stream_phase_game_item.gd`,
+    `c_python_network_stream_base.gd`, `c_python_private_shop.gd`, `c_python_private_shop_manager.gd`,
+    `c_python_shop.gd`, `modules/privateShop.gd`: fixed `GC_PRIVATE_SHOP` `ADD_ENTITY` / `LOAD` /
+    `TITLE` packet dispatch, `PrivateShop` coordinate conversion via `CPythonBackground` height and
+    active `Camera3D.unproject_position` (`GetProjectPosition`), `GetMainCharacterDistance` via
+    `NEW_GetMainActorPosition`, `SendBuildPrivateShopPacketLegacy` vs offline-shop
+    `SendBuildPrivateShopPacket`, and `RecvCubeRenewalPacket` framing.
+  - `c_python_player.gd`, `c_instance_base.gd`, `c_python_application.gd`, `c_python_switchbot.gd`,
+    `ui/interfaceModule/interface.gd`, `ui/mouseModule.gd`, `ui/uiInventory/inventory_window.gd`,
+    `ui/uiSwitchbot/search_list_window.gd`, `ui/uiToolTip/item_tool_tip.gd`: fixed combat attack-
+    range & combo hit delivery, `OpenQuestWindow` closure capture of `quest_key` so closed quest
+    dialogs evict cleanly from `wndQuestWindow`, `SetPrivateShopItem` & `SetPrivateShopSearchItem`
+    tooltips, multi-cell inventory slot reservation/drop checks, and `test_commerce_social_systems_modules.gd`
+    fake mocks for `SendBuildPrivateShopPacketLegacy` and `TItemPos` `GetItemIndex`.
+- **Dead-row audit (positive/negative controls) and strict Client Parity promotion (ADR-0009):**
+  - Audited unreachable/dead rows across `net-recv.md`, `net-send.md`, `ui-modules.md`, and
+    `modules.md` against frozen `client/root/`, `client/locale/`, `client/source/`,
+    `server/server/game/`, and `crates/prodomo/` with positive and negative controls (marking
+    verified dead rows `unused`: +30 `net-recv.md`, +5 `net-send.md`, +11 `ui-modules.md`,
+    +59 `modules.md`).
+  - Promoted strictly live- or behaviorally-asserted rows (`614 -> 760` `ported`, `1,783 -> 1,532`
+    `partial`, `39 -> 144` `unused`, `0` `missing`; 0 broken scenario pointers):
+    - `engine.md` (50): 48 `ported`, 0 `partial`, 2 `unused`, 0 `missing` (closed, +3 `ported`);
+    - `modules.md` (1,496): 296 `ported`, 1,141 `partial`, 59 `unused`, 0 `missing` (+22 `ported`, +59 `unused`);
+    - `net-recv.md` (168): 66 `ported`, 72 `partial`, 30 `unused`, 0 `missing` (+32 `ported`, +30 `unused`);
+    - `net-send.md` (147): 48 `ported`, 94 `partial`, 5 `unused`, 0 `missing` (+35 `ported`, +5 `unused`);
+    - `ui-modules.md` (429): 159 `ported`, 225 `partial`, 45 `unused`, 0 `missing` (+54 `ported`, +11 `unused`);
+    - `uiscript.md` (146): 143 `ported`, 0 `partial`, 3 `unused`, 0 `missing` (closed).
+- **macOS `.app` bundle rebuild and isolated verification:**
+  - Rebuilt `.tmp/bundle/Metin2 Prodomo 5.3.app` via `godot_client/build_macos_app.sh` (9.1 GB
+    self-contained bundle; universal `x86_64 arm64` Godot binary; `arm64`
+    `libmetin2_native.macos.dylib` statically linking `libsodium` with only `/usr/lib/libz.1.dylib`,
+    `/usr/lib/libc++.1.dylib`, and `/usr/lib/libSystem.B.dylib`), verified `codesign --verify
+    --deep --strict --verbose=2` (`valid on disk` / `satisfies its Designated Requirement`),
+    booted headless from isolated `cwd=/tmp` (VFS loaded 70,533 modern assets from
+    `Contents/Resources/assets/`, 7,303 items, 1,689 mobs, 114 skills, transitioned
+    `IntroLogo` -> `uiscript/LoginWindow.py`, `EXIT=0`, 0 script errors), and deleted `.tmp/bundle`.
+
+Gate receipts:
+
+Host Godot gates (`tools/godot_gates.sh`, Godot 4.7.2.stable.official.ed1daf0bf):
+
+- First-run failure (recorded per `AGENTS.md`): `godot-commerce_social_systems_modules` failed 2
+  mock checks (`_FakeNetStream` lacked `SendBuildPrivateShopPacketLegacy` after separating legacy
+  bundle shop from offline shop, and `_FakePlayer.GetItemIndex` expected 2 ints instead of
+  `TItemPos` dict).
+- Final run after updating `godot_client/tests/test_commerce_social_systems_modules.gd`:
+  - `godot-import`: rc=0;
+  - `godot-scripts`: rc=0 (9s), `755 checked, 0 broken`;
+  - 32 suites (`chat_quest_event_modules`, `chr_chrmgr`, `commerce_social_systems_modules`,
+    `core_modules_parity`, `engine_parity`, `g5_commerce`, `g5_crafting_enhancements`,
+    `g5_prodomo_systems`, `g5_quests_events`, `g5_social`, `game_screen`, `grp_graphics`, `intro`,
+    `live_e2e`, `live_g45_gameplay`, `live_g5_2p_social_commerce`, `live_g5_systems`,
+    `live_g6_world3d`, `module_calls`, `module_constants`, `net_game`, `net_intro`,
+    `net_phases_parity`, `player_item_skill`, `pm2v1_vectors`, `prototype_boot`, `slot_window`,
+    `ui_layouts`, `ui_module`, `uiscript_windows`, `window_system`, `world_modules`): rc=0,
+    `RESULT: 0 failed` each, 0 unexpected `SCRIPT ERROR`;
+  - `godot-metin2_port`: rc=0 (8s), `RESULT: 51 PASSED, 0 FAILED`;
+  - `godot-module_calls`: `607 files, 3643 ported, 0 not yet ported (0 functions), 2 latent defects,
+    31 through a local of a module's name`;
+  - `godot-left`: 0.
+
+Host Live E2E gate (`tools/live_e2e_gate.sh`, real Rust `prodomo` + `prodomo-pg18` + Godot 4.7.2):
+
+- `live-net_intro`: rc=0 (36s), `script_errors=0`, `RESULT: 0 failed`;
+- `live-intro`: rc=0 (29s), `script_errors=0`, `RESULT: 0 failed`;
+- `live-e2e_full`: rc=0 (21s), `script_errors=0`, `RESULT: 0 failed`;
+- `live-g45_gameplay`: rc=0 (80s), `script_errors=0`, `RESULT: 0 failed`;
+- `live-g6_world3d`: rc=0 (30s), `script_errors=0`, `RESULT: 0 failed`;
+- `live-g5_systems`: rc=0 (93s), `script_errors=0`, `RESULT: 0 failed`;
+- `live-g5_2p_host`: rc=0 (75s), `script_errors=0`, `RESULT: 0 failed`;
+- `live-g5_2p_peer`: rc=0 (75s), `script_errors=0`, `RESULT: 0 failed`;
+- `left_scratch_dbs=0`, `failed=0`.
+
+Rust gates (`tools/gates.sh` inside `rust:1.100.0-bookworm`, `cargo 1.100.0` / `rustc 1.100.0`):
+
+- First-run failure (recorded per `AGENTS.md`): `fmt` failed (`rc=1`) on a 5-line chain wrap in
+  `crates/prodomo/src/game_state/party.rs:1794-1798` (`test-nodb` and `test-db` both passed
+  5,817/5,817 on the first run).
+- Final run after formatting `party.rs`:
+  - `fmt`: rc=0 (2s);
+  - `build`: rc=0 (0s);
+  - `clippy`: rc=0 (5s);
+  - `test-nodb` (without `DATABASE_URL`): rc=0 (77s), `passed=5817 failed=0 ignored=0 targets=46`;
+  - `test-db` (with `DATABASE_URL=postgres://prodomo:prodomo-test@prodomo-pg18:5432/prodomo`):
+    rc=0 (713s), `passed=5817 failed=0 ignored=0 targets=46`;
+  - `doctest`: rc=0 (2s);
+  - `doc`: rc=0 (3s);
+  - `temp-files: 0`, `servers: 0`, `cores: 0`, `allows: 132`, `scratch-dbs: 0` (checked on host via
+    `podman exec prodomo-pg18 psql`), `result: ok`.
+
+Parity: unchanged at 2,332 server rows (1,812 `ported`, 520 `unused`); 612 scenarios. Client
+Parity: 2,436 rows, 760 `ported`, 1,532 `partial`, 144 `unused`, 0 `missing`.

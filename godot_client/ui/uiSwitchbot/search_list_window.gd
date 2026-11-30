@@ -108,7 +108,10 @@ func _init() -> void:
 # uiswitchbot.py:989 SearchListWindow.__del__
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE:
-		self.__Initialize()
+		listItems = {}
+		acceptEvent = null
+		acceptArgsType = "VALUE"
+		cancelEvent = null
 
 
 # uiswitchbot.py:993 SearchListWindow.__Initialize

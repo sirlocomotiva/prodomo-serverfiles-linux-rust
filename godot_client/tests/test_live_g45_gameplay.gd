@@ -84,9 +84,20 @@ func _click_xy(x: int, y: int, button: MouseButton = MOUSE_BUTTON_LEFT) -> void:
 	await _pump(UICanvas.c_DoubleClickTime + 50)
 
 func _click(win: Object, button: MouseButton = MOUSE_BUTTON_LEFT) -> void:
-	var p: Array = win.GetGlobalPosition()
-	var x: int = int(p[0]) + maxi(1, int(win.GetWidth()) / 3)
-	var y: int = int(p[1]) + maxi(1, int(win.GetHeight()) / 3)
+	var x: int = 0
+	var y: int = 0
+	if win.has_method("GetGlobalPosition"):
+		var p: Array = win.GetGlobalPosition()
+		x = int(p[0]) + maxi(1, int(win.GetWidth()) / 3)
+		y = int(p[1]) + maxi(1, int(win.GetHeight()) / 3)
+	elif win.has_method("GetRect"):
+		var r: Variant = win.GetRect()
+		if r is Rect2:
+			x = int(r.position.x + maxf(1.0, r.size.x * 0.5))
+			y = int(r.position.y + maxf(1.0, r.size.y * 0.5))
+		elif r != null:
+			x = int((int(r.left) + int(r.right)) / 2)
+			y = int((int(r.top) + int(r.bottom)) / 2)
 	await _click_xy(x, y, button)
 
 
@@ -185,6 +196,35 @@ func _send_chat_via_ui(text: String) -> void:
 func _find_inv_slot(vnum: int) -> int:
 	for i in range(player_constants.INVENTORY_PAGE_SIZE):
 		if player.GetItemIndex(i) == vnum:
+			return i
+	return -1
+
+func _find_all_inv_slots(vnum: int) -> Array[int]:
+	var out: Array[int] = []
+	for i in range(player_constants.INVENTORY_PAGE_SIZE):
+		if player.GetItemIndex(i) == vnum:
+			out.append(i)
+	return out
+func _find_custom_inv_slot(vnum: int) -> int:
+	for i in range(item.CUSTOM_INVENTORY_SLOT_START, item.CUSTOM_INVENTORY_SLOT_START + item.CUSTOM_INVENTORY_CATEGORY_NUM * item.CUSTOM_INVENTORY_MAX_NUM):
+		if player.GetItemIndex(i) == vnum:
+			return i
+	return -1
+
+
+
+func _find_empty_2cell_slot() -> int:
+	var occupied: Dictionary = {}
+	for i in range(player_constants.INVENTORY_PAGE_SIZE):
+		var vnum := player.GetItemIndex(i)
+		if vnum > 0:
+			item.SelectItem(vnum)
+			var sz: Array = item.GetItemSize()
+			var h: int = maxi(1, int(sz[1]))
+			for r in range(h):
+				occupied[i + r * 5] = true
+	for i in range(player_constants.INVENTORY_PAGE_SIZE - 5):
+		if not occupied.has(i) and not occupied.has(i + 5):
 			return i
 	return -1
 
@@ -332,6 +372,9 @@ func _drive_live_g45(stream: Object, login: String, password: String, char_name:
 		"live G4/G5: main character VID=%d spawned with live 3D ActorInstance" % main_vid)
 	if main_inst == null:
 		return
+	_check(main_inst.GetNameString() == char_name and main_inst.GetEmpireID() == 1,
+		"live G4: main actor name and empire populated via GC_CHAR_ADDITIONAL_INFO",
+		"name='%s' empire=%d" % [main_inst.GetNameString(), main_inst.GetEmpireID()])
 
 	# 2. G4 Live WASD Movement (.msa Accumulation + CPythonPlayerEventHandler CG_CHARACTER_MOVE)
 	var pos_before: Vector3 = main_inst.NEW_GetPixelPosition()
@@ -343,98 +386,29 @@ func _drive_live_g45(stream: Object, login: String, password: String, char_name:
 		"live G4: holding W moves main character via .msa Accumulation & keeps server synced",
 		"moved=%.1f cm" % moved_cm)
 
-	# 3. G4 Live Progression via uiChat (/level 90, /set gold, /setjob 1, /all_skill_master)
-	await _send_chat_via_ui("/level 90")
-	var got_lvl := await _pump_until(func(): return player.GetStatus(player.LEVEL) >= 90, 6000)
-	_check(got_lvl, "live G4: /level 90 updates player.LEVEL via GC_CHARACTER_POINTS/POINT_CHANGE",
-		"level=%d" % player.GetStatus(player.LEVEL))
-
-	await _send_chat_via_ui("/set %s gold 5000000" % char_name)
-	var got_gold := await _pump_until(func(): return player.GetElk() >= 5000000, 6000)
-	_check(got_gold, "live G4: /set gold updates player.GetElk() via GC_POINT_CHANGE",
-		"gold=%d" % player.GetElk())
-
-	await _send_chat_via_ui("/setjob 1")
-	await _pump(300)
-	await _send_chat_via_ui("/all_skill_master")
-	var got_skills := await _pump_until(func(): return player.GetSkillLevel(1) > 0, 6000)
-	_check(got_skills, "live G4: /setjob 1 + /all_skill_master syncs live skill level via GC_SKILL_LEVEL_NEW",
-		"skill1_lv=%d group=%d" % [player.GetSkillLevel(1), net.GetMainActorSkillGroup()])
-
-	# 4. G4 Character Window (C / V / N) + Real Click on STR_Plus
-	await _send_key(KEY_C)
-	await _pump(120)
-	_check(iface.wndCharacter != null and iface.wndCharacter.IsShow(), "live G4: C opens wndCharacter")
-	var st_before: int = player.GetStatus(player.ST)
-	var st_pts_before: int = player.GetStatus(player.STAT)
-	if iface.wndCharacter != null and iface.wndCharacter.statusPlusButtonDict.has("STR") and st_pts_before > 0:
-		var str_btn: Object = iface.wndCharacter.statusPlusButtonDict["STR"]
-		if str_btn.IsShow():
-			await _click(str_btn)
-			var st_up := await _pump_until(func(): return player.GetStatus(player.ST) > st_before, 5000)
-			_check(st_up, "live G4: clicking STR_Plus in wndCharacter increments real server STR",
-				"before=%d after=%d pts=%d" % [st_before, player.GetStatus(player.ST), st_pts_before])
-	await _send_key(KEY_V)
-	await _pump(80)
-	_check(iface.wndCharacter.GetState() == "SKILL", "live G4: V switches wndCharacter to SKILL tab")
-	await _send_key(KEY_N)
-	await _pump(80)
-	_check(iface.wndCharacter.GetState() == "QUEST", "live G4: N switches wndCharacter to QUEST tab")
-	await _send_key(KEY_N)
-	await _pump(80)
-
-	# 5. G4 Inventory (I), Multi-Cell Item Grant, Equip by Right-Click, Tooltip, Potion, Sort, Affect
-	await _send_chat_via_ui("/item 19 1")
-	await _send_chat_via_ui("/item 11299 1")
-	await _send_chat_via_ui("/item 27003 10")
-	var got_items := await _pump_until(
-		func(): return _find_inv_slot(19) >= 0 and _find_inv_slot(11299) >= 0 and _find_inv_slot(27003) >= 0,
-		8000)
-	_check(got_items, "live G4: /item grants Sword+9 (19), Armor (11299), Red Potion L (27003) via GC_ITEM_SET")
-
-	await _send_key(KEY_I)
-	await _pump(120)
-	_check(iface.wndInventory != null and iface.wndInventory.IsShow(), "live G4: I opens wndInventory")
-
-	var sword_slot := _find_inv_slot(19)
-	if sword_slot >= 0 and iface.wndInventory != null and iface.wndInventory.wndItem != null:
-		var slot_p: Array = iface.wndInventory.wndItem.GetGlobalPosition()
-		var sx: int = int(slot_p[0]) + (sword_slot % 5) * 32 + 16
-		var sy: int = int(slot_p[1]) + (sword_slot / 5) * 32 + 16
-		await _move_mouse(sx, sy)
+	# 3. G4 Exit Criterion #1: Level-1 real swing damages & kills Wild Dog 101
+	#    Move out of Shinsoo town square safe zone (469300,964200 has ATTR_BANPK=0x04)
+	#    to open combat field local (59700, 59000) (world 469300,955000, ATTR=0x00)
+	await _send_chat_via_ui("/goto 597 590")
+	await _pump_until(
+		func():
+			var cur_m: CInstanceBase = chrmgr.GetMainInstancePtr()
+			return cur_m != null and absf(cur_m.NEW_GetPixelPosition().y - 59000.0) < 500.0,
+		6000)
+	main_inst = chrmgr.GetMainInstancePtr()
+	#    (.msa mapHitPosition -> CG_ATTACK -> GC_DAMAGE_INFO -> GC_TARGET HP drop -> GC_DEAD + EXP)
+	await _send_chat_via_ui("/item 10 1")
+	var got_starter_sword := await _pump_until(func(): return _find_inv_slot(10) >= 0, 6000)
+	_check(got_starter_sword, "live G4: /item 10 1 grants Sword+0 for level-1 combat")
+	if got_starter_sword:
+		await _send_key(KEY_I)
+		await _pump(100)
+		var sw0_slot := _find_inv_slot(10)
+		await _click_grid_slot(iface.wndInventory.wndItem, sw0_slot, 5, MOUSE_BUTTON_RIGHT)
+		await _pump_until(func(): return player.GetItemIndex(player.EQUIPMENT, item.EQUIPMENT_WEAPON) == 10, 5000)
+		await _send_key(KEY_I)
 		await _pump(80)
-		var tt_shown: bool = iface.tooltipItem != null and iface.tooltipItem.IsShow()
-		var pt_wnd: CWindow = CWindowManager.Instance().GetPointWindow()
-		_check(tt_shown, "live G4: hovering Sword+9 slot opens uiToolTip.ItemToolTip",
-			"pt=%s slot=%d inv_show=%s tt=%s" % [pt_wnd.GetName() if pt_wnd != null else "null", sword_slot, str(iface.wndInventory.IsShow()), str(tt_shown)])
-		await _click_grid_slot(iface.wndInventory.wndItem, sword_slot, 5, MOUSE_BUTTON_RIGHT)
-		var equipped_weapon := await _pump_until(
-			func(): return player.GetItemIndex(player.EQUIPMENT, item.EQUIPMENT_WEAPON) == 19, 6000)
-		_check(equipped_weapon, "live G4: right-clicking Sword+9 equips it via CG_ITEM_USE -> GC_ITEM_SET + GC_CHARACTER_UPDATE",
-			"eq_weapon=%d actor_weapon=%d" % [player.GetItemIndex(player.EQUIPMENT, item.EQUIPMENT_WEAPON), main_inst.GetPart(CInstanceBase.PART_WEAPON)])
 
-	var pot_slot := _find_inv_slot(27003)
-	if pot_slot >= 0 and iface.wndInventory != null and iface.wndInventory.wndItem != null:
-		await _click_grid_slot(iface.wndInventory.wndItem, pot_slot, 5, MOUSE_BUTTON_RIGHT)
-		await _pump(200)
-		_check(ns.IsOnline(), "live G4: right-clicking Red Potion L sends CG_ITEM_USE cleanly")
-
-	await _send_chat_via_ui("/sort_inventory")
-	await _pump(200)
-	_check(ns.IsOnline(), "live G4: /sort_inventory completes cleanly")
-
-	# Close inventory so viewport stays clear for 3D clicking
-	await _send_key(KEY_I)
-	await _pump(80)
-
-	# Invisibility affect toggle (GC_AFFECT_ADD + GC_CHARACTER_UPDATE)
-	await _send_chat_via_ui("/invisible")
-	var got_invis := await _pump_until(func(): return main_inst.IsAffect(CInstanceBase.AFFECT_INVISIBILITY), 5000)
-	_check(got_invis, "live G4: /invisible sets AFFECT_INVISIBILITY via GC_AFFECT_ADD / GC_CHARACTER_UPDATE")
-	await _send_chat_via_ui("/invisible")
-	await _pump_until(func(): return not main_inst.IsAffect(CInstanceBase.AFFECT_INVISIBILITY), 5000)
-
-	# 6. G4 Live Combat (/mob 101 Wild Dog + SPACE attack -> real .msa mapHitPosition hit -> CG_ATTACK -> GC_DAMAGE_INFO / GC_TARGET / GC_DEAD)
 	var existing_dogs: Dictionary = {}
 	for v_k in chrmgr.m_kAliveInstMap.keys():
 		var inst_k: CInstanceBase = chrmgr.m_kAliveInstMap[v_k]
@@ -458,43 +432,314 @@ func _drive_live_g45(stream: Object, login: String, password: String, char_name:
 	var dog_inst: CInstanceBase = chrmgr.GetInstancePtr(dog_vid) if dog_vid > 0 else null
 	_check(got_dog and dog_inst != null and dog_inst.GetActorNode() != null,
 		"live G4: /mob 101 spawns Wild Dog VID=%d via GC_CHARACTER_ADD with 3D ActorInstance" % dog_vid)
-
 	if dog_inst != null:
-		# Project Wild Dog onto 3D viewport and click it (real PythonPlayerInputMouse -> __OnPressActor / __ReserveClickActor)
-		var cam_node: Object = CPythonApplication.Instance()._GetCurrentCamera()
-		var cam3d: Camera3D = cam_node.get("camera") as Camera3D if cam_node != null else null
-		if cam3d != null and is_instance_valid(cam3d):
-			var dog_gpos: Vector3 = CInstanceBase.Metin2ToGodotPos(dog_inst.NEW_GetPixelPosition()) + Vector3(0.0, 0.7, 0.0)
-			if not cam3d.is_position_behind(dog_gpos):
-				var dog_screen: Vector2 = cam3d.unproject_position(dog_gpos)
-				await _click_xy(int(dog_screen.x), int(dog_screen.y), MOUSE_BUTTON_LEFT)
-		# Face dog and hold SPACE so real .msa combo_01.msa HitPosition arc sweeps across Wild Dog
 		var mp: Vector3 = main_inst.NEW_GetPixelPosition()
 		var dp: Vector3 = dog_inst.NEW_GetPixelPosition()
 		var delta_xy := Vector2(dp.x - mp.x, dp.y - mp.y)
-		if delta_xy.length() > 120.0:
-			# Walk within melee range using real NEW_MoveToDestPixelPositionDirection (same as clicking ground near mob)
-			main_inst.NEW_MoveToDestPixelPositionDirection(Vector3(dp.x - delta_xy.normalized().x * 80.0, dp.y - delta_xy.normalized().y * 80.0, dp.z))
-			await _pump_until(func(): return main_inst.NEW_GetDistanceFromDestInstance(dog_inst) <= 135.0, 5000)
+		if delta_xy.length() > 115.0:
+			main_inst.NEW_MoveToDestPixelPositionDirection(Vector3(dp.x - delta_xy.normalized().x * 75.0, dp.y - delta_xy.normalized().y * 75.0, dp.z))
+			await _pump_until(func(): return main_inst.NEW_GetDistanceFromDestInstance(dog_inst) <= 130.0, 5000)
 		main_inst.NEW_LookAtDestInstance(dog_inst)
-		var dmg_before: int = chrmgr.GetInstancePtr(dog_vid).m_DamageQueue.size() if chrmgr.GetInstancePtr(dog_vid) != null else 0
 		var exp_before: int = player.GetStatus(player.EXP)
-		await _hold_key(KEY_SPACE, 900)
-		var combat_landed := await _pump_until(
-			func():
-				var cur_d: CInstanceBase = chrmgr.GetInstancePtr(dog_vid)
-				if cur_d == null or cur_d.IsDead():
-					return true
-				if player.GetStatus(player.EXP) > exp_before:
-					return true
-				if gw.targetBoard != null and gw.targetBoard.IsShow() and gw.targetBoard.GetTargetVID() == dog_vid:
-					return true
-				return cur_d.m_DamageQueue.size() > dmg_before,
-			6000)
-		_check(combat_landed,
-			"live G4: holding SPACE swings real .msa HitPosition arc -> CG_ATTACK -> real Rust server hit/target/kill",
-			"dog_vid=%d target_vid=%d exp=%d->%d" % [dog_vid, player.GetTargetVID(), exp_before, player.GetStatus(player.EXP)])
+		var saw_damage := [false]
+		var saw_kill := [false]
+		var saw_target_board := [false]
+		var atk_sent_before: int = ns.m_nAttackPacketsSent
+		for _swing_round in range(14):
+			var cur_d: CInstanceBase = chrmgr.GetInstancePtr(dog_vid)
+			if cur_d == null or cur_d.IsDead():
+				saw_kill[0] = true
+				break
+			main_inst = chrmgr.GetMainInstancePtr()
+			var cur_mp: Vector3 = main_inst.NEW_GetPixelPosition()
+			var cur_dp: Vector3 = cur_d.NEW_GetPixelPosition()
+			var dxy := Vector2(cur_dp.x - cur_mp.x, cur_dp.y - cur_mp.y)
+			if dxy.length() > 80.0:
+				var approach := Vector3(cur_dp.x - dxy.normalized().x * 55.0, cur_dp.y - dxy.normalized().y * 55.0, cur_dp.z)
+				main_inst.NEW_MoveToDestPixelPositionDirection(approach)
+				await _pump_until(func(): return cur_d.IsDead() or main_inst.NEW_GetDistanceFromDestInstance(cur_d) <= 82.0, 2000)
+				if cur_d.IsDead():
+					saw_kill[0] = true
+					break
+			main_inst.NEW_LookAtDestInstance(cur_d)
+			await _hold_key(KEY_SPACE, 700)
+			await _pump(100)
+			if dog_inst.m_iTotalDamageReceived > 0:
+				saw_damage[0] = true
+			if gw.targetBoard != null and gw.targetBoard.IsShow() and gw.targetBoard.GetTargetVID() == dog_vid:
+				saw_target_board[0] = true
+			if dog_inst.IsDead() or player.GetStatus(player.EXP) > exp_before:
+				saw_kill[0] = true
+				break
+		if not saw_kill[0]:
+			await _pump_until(
+				func():
+					if dog_inst.m_iTotalDamageReceived > 0:
+						saw_damage[0] = true
+					if gw.targetBoard != null and gw.targetBoard.IsShow() and gw.targetBoard.GetTargetVID() == dog_vid:
+						saw_target_board[0] = true
+					if dog_inst.IsDead() or player.GetStatus(player.EXP) > exp_before:
+						saw_kill[0] = true
+						return true
+					return false,
+				4000)
+		_check(saw_damage[0] and dog_inst.m_iTotalDamageReceived > 0,
+			"live G4 [Exit #1]: SPACE swing damages Wild Dog via CG_ATTACK -> GC_DAMAGE_INFO",
+			"dog_vid=%d total_dmg=%d last_dmg=%d atk_sent=%d" % [dog_vid, dog_inst.m_iTotalDamageReceived, dog_inst.m_iLastDamage, ns.m_nAttackPacketsSent - atk_sent_before])
+		_check(saw_target_board[0],
+			"live G4: TargetBoard shown via CG_TARGET -> GC_TARGET during combat")
+		_check(saw_kill[0],
+			"live G4 [Exit #1]: continued swings kill Wild Dog via GC_DEAD and grant EXP",
+			"dead=%s exp=%d->%d" % [str(dog_inst.IsDead()), exp_before, player.GetStatus(player.EXP)])
+		var dog_despawned := await _pump_until(func(): return chrmgr.GetInstancePtr(dog_vid) == null, 6000)
+		_check(dog_despawned, "live G4: killed Wild Dog despawns via GC_CHARACTER_DEL")
 
+	# 4. G4 Exit Criterion #2: Skill-up needs a skill group; stat-up & real UI '+' skill-up click
+	await _send_chat_via_ui("/level 90")
+	var got_lvl := await _pump_until(func(): return player.GetStatus(player.LEVEL) >= 90, 6000)
+	_check(got_lvl, "live G4: /level 90 updates player.LEVEL via GC_CHARACTER_POINTS/POINT_CHANGE",
+		"level=%d" % player.GetStatus(player.LEVEL))
+
+	await _send_chat_via_ui("/set %s gold 5000000" % char_name)
+	var got_gold := await _pump_until(func(): return player.GetElk() >= 5000000, 6000)
+	_check(got_gold, "live G4: /set gold updates player.GetElk() via GC_POINT_CHANGE",
+		"gold=%d" % player.GetElk())
+
+	# Open CharacterWindow (C), click STR_Plus, switch to SKILL tab (V) BEFORE choosing a skill group
+	await _send_key(KEY_C)
+	await _pump(120)
+	_check(iface.wndCharacter != null and iface.wndCharacter.IsShow(), "live G4: C opens wndCharacter")
+	var st_before: int = player.GetStatus(player.ST)
+	var st_pts_before: int = player.GetStatus(player.STAT)
+	if iface.wndCharacter != null and iface.wndCharacter.statusPlusButtonDict.has("STR") and st_pts_before > 0:
+		var str_btn: Object = iface.wndCharacter.statusPlusButtonDict["STR"]
+		if str_btn.IsShow():
+			await _click(str_btn)
+			var st_up := await _pump_until(func(): return player.GetStatus(player.ST) > st_before, 5000)
+			_check(st_up, "live G4: clicking STR_Plus in wndCharacter increments real server STR",
+				"before=%d after=%d pts=%d" % [st_before, player.GetStatus(player.ST), st_pts_before])
+
+	await _send_key(KEY_V)
+	await _pump(100)
+	_check(iface.wndCharacter.GetState() == "SKILL", "live G4: V switches wndCharacter to SKILL tab")
+	var no_grp_blocked: bool = net.GetMainActorSkillGroup() == 0 \
+		and not iface.wndCharacter.CanShowPlusButton(player.GetSkillIndex(1), 0, player.GetStatus(player.SKILL_ACTIVE))
+	await _send_chat_via_ui("/skillup 1")
+	await _pump(250)
+	_check(no_grp_blocked and player.GetSkillLevel(1) == 0,
+		"live G4 [Exit #2]: skill-up is refused before choosing a skill group (UI + server)",
+		"group=%d skill1_lv=%d" % [net.GetMainActorSkillGroup(), player.GetSkillLevel(1)])
+
+	# Choose skill group 1 (Body Warrior) -> click real '+' slot button in CharacterWindow -> skill 1 goes 0 -> 1
+	await _send_chat_via_ui("/setjob 1")
+	var got_grp := await _pump_until(
+		func(): return net.GetMainActorSkillGroup() == 1 and player.GetSkillIndex(1) == 1 and player.GetStatus(player.SKILL_ACTIVE) > 0,
+		6000)
+	_check(got_grp, "live G4 [Exit #2]: /setjob 1 sets skill group 1 with active skill points",
+		"group=%d idx1=%d pts=%d" % [net.GetMainActorSkillGroup(), player.GetSkillIndex(1), player.GetStatus(player.SKILL_ACTIVE)])
+	if got_grp:
+		iface.wndCharacter.RefreshSkill()
+		await _pump(80)
+		var active_page: Object = iface.wndCharacter.skillPageDict.get("ACTIVE")
+		var slot1_ptr: Variant = active_page.hWnd.GetSlotPointer(1) if (active_page != null and active_page.hWnd != null) else null
+		var plus_btn: Object = slot1_ptr.pSlotButton if slot1_ptr != null else null
+		_check(plus_btn != null and plus_btn.IsShow(),
+			"live G4 [Exit #2]: CharacterWindow SKILL tab shows '+' button after joining skill group")
+		if plus_btn != null and plus_btn.IsShow():
+			await _click(plus_btn)
+			var sk1_up := await _pump_until(func(): return player.GetSkillLevel(1) >= 1, 5000)
+			_check(sk1_up, "live G4 [Exit #2]: clicking skill '+' button increments real server skill 1 via GC_SKILL_LEVEL_NEW",
+				"skill1_lv=%d" % player.GetSkillLevel(1))
+
+	await _send_chat_via_ui("/all_skill_master")
+	var got_skills := await _pump_until(func(): return player.GetSkillLevel(1) >= 20 or player.GetSkillGrade(1) >= 1, 6000)
+	_check(got_skills, "live G4: /all_skill_master syncs master skills via GC_SKILL_LEVEL_NEW",
+		"skill1_lv=%d grade=%d" % [player.GetSkillLevel(1), player.GetSkillGrade(1)])
+
+	await _send_key(KEY_N)
+	await _pump(80)
+	_check(iface.wndCharacter.GetState() == "QUEST", "live G4: N switches wndCharacter to QUEST tab")
+	await _send_key(KEY_N)
+	await _pump(80)
+
+	# 5. G4 Exit Criteria #3 & #4: Multi-cell 2x1 Sword+9 placement, Spirit Stone socket fill via AttachMetinDialog,
+	#    Item Move (CG_ITEM_MOVE), QuickSlots (CG_QUICKSLOT_ADD/SWAP/DEL), and Drop+Pickup (CG_ITEM_DROP2/PICKUP)
+	await _send_chat_via_ui("/item 19 1")
+	await _send_chat_via_ui("/item 19 1")
+	await _send_chat_via_ui("/item 11299 1")
+	await _send_chat_via_ui("/item 27003 10")
+	await _send_chat_via_ui("/item 28030 1")
+	var got_items := await _pump_until(
+		func():
+			return _find_all_inv_slots(19).size() >= 2 \
+				and _find_inv_slot(11299) >= 0 \
+				and _find_inv_slot(27003) >= 0 \
+				and _find_custom_inv_slot(28030) >= 0,
+		8000)
+	_check(got_items, "live G4: /item grants 2x Sword+9 (19), Armor (11299), Red Potion L (27003), Spirit Stone (28030 in CustomInv)")
+
+	await _send_key(KEY_I)
+	await _pump(120)
+	_check(iface.wndInventory != null and iface.wndInventory.IsShow(), "live G4: I opens wndInventory")
+
+	var sword_slots := _find_all_inv_slots(19)
+	var s1: int = sword_slots[0] if sword_slots.size() >= 1 else -1
+	var s2: int = sword_slots[1] if sword_slots.size() >= 2 else -1
+	item.SelectItem(19)
+	var s19_size: Array = item.GetItemSize()
+	var multi_cell_ok: bool = s1 >= 0 and s2 >= 0 and int(s19_size[1]) == 2 \
+		and s2 != s1 and s2 != s1 + 5 and player.GetItemIndex(s1 + 5) == 0
+	_check(multi_cell_ok,
+		"live G4 [Exit #3]: 2-cell Sword+9 reserves cells (s1, s1+5) without overlap in inventory grid",
+		"s1=%d s2=%d size=%s below_s1=%d" % [s1, s2, str(s19_size), player.GetItemIndex(s1 + 5) if s1 >= 0 else -1])
+
+	if s1 >= 0 and iface.wndInventory != null and iface.wndInventory.wndItem != null:
+		var slot_p: Array = iface.wndInventory.wndItem.GetGlobalPosition()
+		var sx: int = int(slot_p[0]) + (s1 % 5) * 32 + 16
+		var sy: int = int(slot_p[1]) + (s1 / 5) * 32 + 16
+		await _move_mouse(sx, sy)
+		await _pump(80)
+		var tt_shown: bool = iface.tooltipItem != null and iface.tooltipItem.IsShow()
+		_check(tt_shown, "live G4: hovering Sword+9 slot opens uiToolTip.ItemToolTip")
+		await _click_grid_slot(iface.wndInventory.wndItem, s1, 5, MOUSE_BUTTON_RIGHT)
+		var equipped_weapon := await _pump_until(
+			func(): return player.GetItemIndex(player.EQUIPMENT, item.EQUIPMENT_WEAPON) == 19, 6000)
+		_check(equipped_weapon, "live G4: right-clicking Sword+9 equips it via CG_ITEM_USE -> GC_ITEM_SET + GC_CHARACTER_UPDATE",
+			"eq_weapon=%d actor_weapon=%d" % [player.GetItemIndex(player.EQUIPMENT, item.EQUIPMENT_WEAPON), main_inst.GetPart(CInstanceBase.PART_WEAPON)])
+
+	# Exit Criterion #4: drag Spirit Stone (28030 in CustomInventory Stones tab) onto Sword+9 (s2) -> AttachMetinDialog -> Accept -> socket filled!
+	var stone_slot := _find_custom_inv_slot(28030)
+	if s2 >= 0 and stone_slot >= 0 and iface.wndInventory != null and iface.wndInventory.wndItem != null:
+		var sock0_before: int = player.GetItemMetinSocket(s2, 0)
+		_check(sock0_before == 1, "live G4 [Exit #4]: Sword+9 starts with open metin socket 0 (value=1)",
+			"sock0=%d" % sock0_before)
+		await _send_key(KEY_U)
+		await _pump(100)
+		if iface.wndCustomInventory != null and iface.wndCustomInventory.IsShow():
+			if iface.wndCustomInventory.btnCategory.size() > 1:
+				await _click(iface.wndCustomInventory.btnCategory[1])
+				await _pump(80)
+			var stone_local: int = stone_slot - (item.CUSTOM_INVENTORY_SLOT_START + 1 * item.CUSTOM_INVENTORY_MAX_NUM)
+			if stone_local >= 0 and stone_local < item.CUSTOM_INVENTORY_PAGE_SIZE:
+				await _click_grid_slot(iface.wndCustomInventory.wndItem, stone_local, 5, MOUSE_BUTTON_LEFT)
+				await _pump(80)
+			await _send_key(KEY_U)
+			await _pump(80)
+		await _click_grid_slot(iface.wndInventory.wndItem, s2, 5, MOUSE_BUTTON_LEFT)
+		var attach_open := await _pump_until(
+			func(): return iface.wndInventory.attachMetinDialog != null and iface.wndInventory.attachMetinDialog.IsShow(),
+			5000)
+		_check(attach_open, "live G4 [Exit #4]: dropping Spirit Stone onto Sword+9 opens uiAttachMetin.AttachMetinDialog")
+		if attach_open:
+			var accept_btn: Object = iface.wndInventory.attachMetinDialog.GetChild("AcceptButton")
+			await _click(accept_btn)
+			var sock_filled := await _pump_until(
+				func(): return player.GetItemMetinSocket(s2, 0) != 1 and player.GetItemIndex(stone_slot) == 0,
+				6000)
+			var sock0_after: int = player.GetItemMetinSocket(s2, 0)
+			_check(sock_filled and (sock0_after == 28030 or sock0_after == 28960),
+				"live G4 [Exit #4]: confirming AttachMetinDialog fills weapon socket via CG_ITEM_USE_TO_ITEM -> GC_ITEM_SET",
+				"sock0=%d->%d" % [sock0_before, sock0_after])
+	# Item Move (CG_ITEM_MOVE -> GC_ITEM_SET) on 2-cell Sword+9
+	var dst_slot := _find_empty_2cell_slot()
+	if s2 >= 0 and dst_slot >= 0 and iface.wndInventory != null and iface.wndInventory.wndItem != null:
+		await _click_grid_slot(iface.wndInventory.wndItem, s2, 5, MOUSE_BUTTON_LEFT)
+		await _pump(80)
+		await _click_grid_slot(iface.wndInventory.wndItem, dst_slot, 5, MOUSE_BUTTON_LEFT)
+		var moved_ok := await _pump_until(
+			func(): return player.GetItemIndex(dst_slot) == 19 and player.GetItemIndex(s2) == 0,
+			5000)
+		_check(moved_ok, "live G4 [Exit #3]: dragging 2-cell Sword+9 moves it via CG_ITEM_MOVE -> GC_ITEM_SET",
+			"src=%d->%d dst=%d->%d" % [s2, player.GetItemIndex(s2), dst_slot, player.GetItemIndex(dst_slot)])
+		if moved_ok:
+			s2 = dst_slot
+
+	# QuickSlot Add / Swap / Use / Delete (CG_QUICKSLOT_ADD/SWAP/DEL -> GC_QUICKSLOT_ADD/SWAP/DEL)
+	var pot_slot := _find_inv_slot(27003)
+	if pot_slot >= 0 and iface.wndTaskBar != null and iface.wndTaskBar.quickslot.size() > 0:
+		var qs_bar: Object = iface.wndTaskBar.quickslot[0]
+		await _click_grid_slot(iface.wndInventory.wndItem, pot_slot, 5, MOUSE_BUTTON_LEFT)
+		await _pump(80)
+		await _click_grid_slot(qs_bar, 0, 4, MOUSE_BUTTON_LEFT)
+		var qs_added := await _pump_until(
+			func():
+				var q: Array = player.GetLocalQuickSlot(0)
+				return int(q[0]) == player.SLOT_TYPE_INVENTORY and int(q[1]) == pot_slot,
+			5000)
+		_check(qs_added, "live G4: dragging Red Potion L onto QuickSlot 0 syncs via CG_QUICKSLOT_ADD -> GC_QUICKSLOT_ADD",
+			"qs0=%s" % str(player.GetLocalQuickSlot(0)))
+		if qs_added:
+			await _click_grid_slot(qs_bar, 0, 4, MOUSE_BUTTON_LEFT)
+			await _pump(80)
+			await _click_grid_slot(qs_bar, 1, 4, MOUSE_BUTTON_LEFT)
+			var qs_swapped := await _pump_until(
+				func():
+					var q0: Array = player.GetLocalQuickSlot(0)
+					var q1: Array = player.GetLocalQuickSlot(1)
+					return int(q0[0]) == 0 and int(q1[0]) == player.SLOT_TYPE_INVENTORY and int(q1[1]) == pot_slot,
+				5000)
+			_check(qs_swapped, "live G4: moving QuickSlot 0 -> 1 syncs via CG_QUICKSLOT_SWAP -> GC_QUICKSLOT_SWAP",
+				"qs0=%s qs1=%s" % [str(player.GetLocalQuickSlot(0)), str(player.GetLocalQuickSlot(1))])
+			await _click_grid_slot(qs_bar, 1, 4, MOUSE_BUTTON_RIGHT)
+			await _pump(150)
+			# Delete QuickSlot 1 purely via UI drag-off onto empty viewport (game.py:1556 -> CG_QUICKSLOT_DEL)
+			await _click_grid_slot(qs_bar, 1, 4, MOUSE_BUTTON_LEFT)
+			await _pump(80)
+			await _click_xy(180, 220, MOUSE_BUTTON_LEFT)
+			var qs_deleted := await _pump_until(func(): return int(player.GetLocalQuickSlot(1)[0]) == 0, 5000)
+			_check(qs_deleted, "live G4: dragging QuickSlot 1 off to viewport clears slot via CG_QUICKSLOT_DEL -> GC_QUICKSLOT_DEL",
+				"qs1=%s" % str(player.GetLocalQuickSlot(1)))
+
+	# Item Drop (CG_ITEM_DROP2 -> GC_ITEM_GROUND_ADD) & Pickup via Z (CG_ITEM_PICKUP -> GC_ITEM_GROUND_DEL + GC_ITEM_SET)
+	if s2 >= 0 and iface.wndInventory != null and iface.wndInventory.wndItem != null:
+		var py_item := CPythonItem.Instance()
+		var gnd_before: int = py_item.m_GroundItemInstanceMap.size()
+		await _click_grid_slot(iface.wndInventory.wndItem, s2, 5, MOUSE_BUTTON_LEFT)
+		await _pump(80)
+		await _click_xy(180, 220, MOUSE_BUTTON_LEFT)
+		var drop_dlg_open := await _pump_until(
+			func(): return gw.itemDropQuestionDialog != null and gw.itemDropQuestionDialog.IsShow(),
+			5000)
+		_check(drop_dlg_open, "live G4: clicking viewport with attached Sword+9 opens QuestionDialogItem")
+		if drop_dlg_open:
+			await _click(gw.itemDropQuestionDialog.acceptButton)
+			var dropped_ok := await _pump_until(
+				func(): return player.GetItemIndex(s2) == 0 and py_item.m_GroundItemInstanceMap.size() > gnd_before,
+				6000)
+			_check(dropped_ok, "live G4: accepting drop sends CG_ITEM_DROP2 -> GC_ITEM_GROUND_ADD",
+				"slot=%d ground=%d->%d" % [player.GetItemIndex(s2), gnd_before, py_item.m_GroundItemInstanceMap.size()])
+			await _send_key(KEY_I)
+			await _pump(80)
+			if dropped_ok:
+				await _send_key(KEY_Z)
+				var picked_ok := await _pump_until(
+					func(): return _find_inv_slot(19) >= 0 and py_item.m_GroundItemInstanceMap.size() <= gnd_before,
+					6000)
+				_check(picked_ok, "live G4: pressing Z picks up ground Sword+9 via CG_ITEM_PICKUP -> GC_ITEM_GROUND_DEL + GC_ITEM_SET",
+					"inv_slot=%d ground=%d" % [_find_inv_slot(19), py_item.m_GroundItemInstanceMap.size()])
+		else:
+			await _send_key(KEY_I)
+			await _pump(80)
+	else:
+		await _send_key(KEY_I)
+		await _pump(80)
+
+	# Invisibility affect toggle (GC_AFFECT_ADD + GC_CHARACTER_UPDATE)
+	main_inst = chrmgr.GetMainInstancePtr()
+	await _send_chat_via_ui("/invisible")
+	var got_invis := await _pump_until(
+		func():
+			var cur_m: CInstanceBase = chrmgr.GetMainInstancePtr()
+			return cur_m != null and cur_m.IsAffect(CInstanceBase.AFFECT_INVISIBILITY),
+		5000)
+	_check(got_invis, "live G4: /invisible sets AFFECT_INVISIBILITY via GC_AFFECT_ADD / GC_CHARACTER_UPDATE")
+	await _send_chat_via_ui("/invisible")
+	var invis_cleared := await _pump_until(
+		func():
+			var cur_m: CInstanceBase = chrmgr.GetMainInstancePtr()
+			return cur_m != null and not cur_m.IsAffect(CInstanceBase.AFFECT_INVISIBILITY),
+		5000)
+	_check(invis_cleared, "live G4: second /invisible clears AFFECT_INVISIBILITY via GC_AFFECT_REMOVE")
 	# 7. G4 Horse, Emotion, Notice, BigNotice, Minimap/Log Toggles
 	await _send_chat_via_ui("/horse_level %s 21" % char_name)
 	await _pump(200)
@@ -507,13 +752,21 @@ func _drive_live_g45(stream: Object, login: String, password: String, char_name:
 		func(): return iface.tipBoard != null and iface.tipBoard.IsShow(), 5000)
 	_check(got_notice, "live G4: /notice opens uiTip.TipBoard via GC_CHAT(NOTICE)")
 	await _send_chat_via_ui("/big_notice LiveG45Big")
-	await _pump(200)
+	var got_big := await _pump_until(
+		func(): return iface.bigBoard != null and iface.bigBoard.IsShow(), 5000)
+	_check(got_big, "live G4: /big_notice opens uiTip.BigBoard via GC_CHAT(BIG_NOTICE)")
 	await _send_key(KEY_M)
-	await _pump(80)
+	var got_atlas := await _pump_until(
+		func(): return iface.wndMiniMap != null and iface.wndMiniMap.AtlasWindow != null and iface.wndMiniMap.AtlasWindow.IsShow(),
+		3000)
+	_check(got_atlas, "live G4: M opens uiMiniMap.AtlasWindow")
 	await _send_key(KEY_M)
 	await _pump(80)
 	await _send_key(KEY_L)
-	await _pump(80)
+	var got_chatlog := await _pump_until(
+		func(): return iface.wndChatLog != null and iface.wndChatLog.IsShow(),
+		3000)
+	_check(got_chatlog, "live G4: L opens uiChat.ChatLogWindow")
 	await _send_key(KEY_L)
 	await _pump(80)
 
@@ -594,10 +847,13 @@ func _drive_live_g45(stream: Object, login: String, password: String, char_name:
 			var bought := await _pump_until(func(): return player.GetElk() < gold_before_buy, 5000)
 			_check(bought, "live G5: right-clicking shop slot 0 buys item from real Rust server",
 				"gold %d -> %d" % [gold_before_buy, player.GetElk()])
-			if iface.dlgShop.btnClose != null:
-				await _click(iface.dlgShop.btnClose)
-			await _pump(100)
-
+			if iface.dlgShop.titleBar != null and iface.dlgShop.titleBar.btnClose != null:
+				await _click(iface.dlgShop.titleBar.btnClose)
+			var shop_closed := await _pump_until(func(): return not iface.dlgShop.IsShow(), 4000)
+			_check(shop_closed, "live G5: clicking ShopDialog close button sends CG_SHOP(END) and closes dlgShop")
+		if iface.wndInventory != null and iface.wndInventory.IsShow():
+			await _send_key(KEY_I)
+			await _pump(80)
 	# 10. G5 Guild (/makeguild + Alt+G), Messenger (Alt+M), Dragon Soul (O), Switchbot (F5), CustomInv (U), System (ESC)
 	await _send_chat_via_ui("/makeguild G45Guild")
 	var got_guild := await _pump_until(
@@ -640,17 +896,30 @@ func _drive_live_g45(stream: Object, login: String, password: String, char_name:
 	await _pump(200)
 	await _send_chat_via_ui("/dungeon_info")
 	await _pump(200)
+	if iface.wndDungeonTrack != null and iface.wndDungeonTrack.IsShow():
+		iface.wndDungeonTrack.Close()
+		await _pump(80)
 	_check(ns.IsOnline(), "live G5: /open_global_rank and /dungeon_info handled cleanly")
-
-	# ESC closes any remaining open HUD window (e.g. wndInventory opened beside ShopDialog) first, then opens SystemDialog.
-	var sys_opened := false
-	for _esc in range(5):
+	# Close TargetBoard if still showing from earlier target selection (in Metin2, ESC closes TargetBoard first).
+	if gw.targetBoard != null and gw.targetBoard.IsShow():
 		await _send_key(KEY_ESCAPE)
-		await _pump(100)
-		if iface.dlgSystem != null and iface.dlgSystem.IsShow():
-			sys_opened = true
-			break
-	_check(sys_opened, "live G4/G5: ESC opens uiSystem.SystemDialog")
+		await _pump_until(func(): return not gw.targetBoard.IsShow(), 3000)
+	# Clean ESC precondition: collect any visible windows with OnPressEscapeKey for diagnostics, then one ESC opens uiSystem.SystemDialog.
+	var _vis_esc: PackedStringArray = []
+	var _walk_esc: Array = [CWindowManager.Instance().m_pRootWindow]
+	while not _walk_esc.is_empty():
+		var w: CWindow = _walk_esc.pop_back()
+		if w == null or not w.IsShow():
+			continue
+		var po: Object = w.m_poHandler.get_ref() if w.m_poHandler != null else null
+		if po != null and po.has_method("OnPressEscapeKey"):
+			_vis_esc.append("%s(%s)" % [w.GetName(), str(po.get_script().resource_path.get_file() if po.get_script() != null else "obj")])
+		for ch in w.m_pChildList:
+			_walk_esc.append(ch)
+	await _send_key(KEY_ESCAPE)
+	var sys_opened := await _pump_until(func(): return iface.dlgSystem != null and iface.dlgSystem.IsShow(), 4000)
+	_check(sys_opened, "live G4/G5: single ESC with clean HUD opens uiSystem.SystemDialog",
+		"vis_esc=%s lock=%s" % [",".join(_vis_esc), str(CWindowManager.Instance().m_pLockWindow)])
 	if sys_opened:
 		await _send_key(KEY_ESCAPE)
 		await _pump(80)

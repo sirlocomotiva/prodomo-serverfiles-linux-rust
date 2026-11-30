@@ -217,8 +217,8 @@ func BuildPrivateShop(c_szName: String) -> void:
 		return int(a["display_pos"]) < int(b["display_pos"])
 	)
 	var net_stream: Object = _get_network_stream()
-	if net_stream != null and net_stream.has_method("SendBuildPrivateShopPacket"):
-		net_stream.call("SendBuildPrivateShopPacket", c_szName, item_stock)
+	if net_stream != null and net_stream.has_method("SendBuildPrivateShopPacketLegacy"):
+		net_stream.call("SendBuildPrivateShopPacketLegacy", c_szName, item_stock)
 
 
 # PythonShop.cpp:171 CPythonShop::Open

@@ -65,13 +65,20 @@ static func _get_text_tail() -> Object:
 func CreatePrivateShopInstance(dwVirtualID: int, dwVirtualNumber: int, c_szName: String, lX: float, lY: float, lZ: float) -> Dictionary:
 	if m_map_privateShopInstance.has(dwVirtualID):
 		DeletePrivateShopInstance(dwVirtualID)
+	var pz: float = lZ
+	if pz == 0.0:
+		var bg_scr: Variant = ResourceLoader.load("res://engine/userinterface/c_python_background.gd")
+		if bg_scr != null and bg_scr.has_method("Instance"):
+			var bg: Object = bg_scr.call("Instance")
+			if bg != null and bg.has_method("GetHeight"):
+				pz = float(bg.call("GetHeight", lX, lY))
 	var inst: Dictionary = {
 		"dwVID": dwVirtualID,
 		"dwVirtualNumber": dwVirtualNumber,
 		"strName": c_szName,
 		"x": lX,
 		"y": -lY,
-		"z": lZ,
+		"z": pz,
 		"visible": true,
 		"selected_effect": 0,
 	}

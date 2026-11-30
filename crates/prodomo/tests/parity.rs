@@ -27791,14 +27791,13 @@ fn a_leader_disconnect_sends_the_near_home_and_the_relog_comes_home() {
         &database,
         "(SELECT map_index FROM player WHERE name = 'Yankee') = 1",
     );
-    // Yankee quits at once: a party of two disbands with no REMOVE, only the role
-    // points' zeroes and their `ComputePoints` cascade (`:1717-1721`), and the party
-    // is gone before Alpha's relog. The cascade's length varies with the recompute,
-    // so the drain runs till the wire idles.
+    // Yankee quits at once: `CParty::Destroy` (`G/party.cpp:295-338`) zeroes the role
+    // points (`ComputePoints`), sends Yankee's own `GC_PARTY_REMOVE`, and tells `[LS;922]`.
+    // The cascade's length varies with the recompute, so the drain runs till the wire idles.
     yankee.send_record(&client_party_remove(yankee_listed.id));
     let idle = std::time::Instant::now() + std::time::Duration::from_millis(500);
     while let Some(record) = yankee.read_game_until(idle) {
-        if record[0] != GC_POINT_CHANGE {
+        if !matches!(record[0], GC_POINT_CHANGE | GC_PARTY_REMOVE | GC_CHAT) {
             yankee.pushed.insert(0, record);
             break;
         }
@@ -30382,7 +30381,7 @@ fn an_ungroup_line_quits_silently_or_loud_by_count() {
     );
     // Yankee keeps the column's 0 and walks; Charlie is seeded, so it does not.
     stamina(&database, "Charlie", 12_345);
-    let (mut alice, _alpha, alice_entered) = enter_world_seeing(&server, b"alice", 0);
+    let (mut alice, alpha_listed, alice_entered) = enter_world_seeing(&server, b"alice", 0);
     let (mut yankee, yankee_listed, _) = enter_world_seeing(&server, b"bob", 0);
     alice.sees_enter(yankee_listed.id, true, None);
     let (mut charlie, charlie_listed, _) = enter_world_seeing(&server, b"carol", 0);
@@ -30436,25 +30435,19 @@ fn an_ungroup_line_quits_silently_or_loud_by_count() {
     let removed = u32::try_from(rows[0][0]).unwrap();
     read_leave_remove(&mut alice, "the leader", removed);
     read_leave_remove(&mut charlie, "the guest", removed);
-    // Charlie leaves a party of two: the disband sends no party record. The
-    // role-point zeroes may still ride, so only party records fail the quiet.
+    // Charlie leaves a party of two: `CParty::Destroy` (`G/party.cpp:295-338`) sends each
+    // online member its own `GC_PARTY_REMOVE` and `[LS;922]` after `RemoveBonus`.
     charlie.send_record(&client_chat(CHAT_TALKING, b"/ungroup"));
-    for (who, note) in [(&mut charlie, "the disbander"), (&mut alice, "the leader")] {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-        while let Some(record) = who.read_game_until(deadline) {
-            assert!(
-                record[0] == GC_POINT_CHANGE
-                    || matches!(
-                        record[0],
-                        GC_PARTY_ADD | GC_PARTY_LINK | GC_PARTY_UPDATE | GC_PARTY_PARAMETER
-                    ),
-                "{note}: past the disband: {record:02x?}"
-            );
-            assert!(
-                record[0] != GC_PARTY_REMOVE,
-                "{note}: the disband sends no REMOVE"
-            );
-        }
+    for (who, own_pid, note) in [
+        (&mut charlie, charlie_listed.id, "the disbander"),
+        (&mut alice, alpha_listed.id, "the leader"),
+    ] {
+        read_leave_remove(who, note, own_pid);
+        assert_eq!(
+            read_told_line(who, note),
+            info_to_alpha(b"[LS;922]"),
+            "{note}: hears the disband line"
+        );
     }
 }
 
@@ -30481,7 +30474,11 @@ fn read_leave_remove(who: &mut Keyed, note: &str, removed: u32) {
         assert!(
             matches!(
                 record[0],
-                GC_PARTY_ADD | GC_PARTY_LINK | GC_PARTY_UPDATE | GC_PARTY_PARAMETER
+                GC_POINT_CHANGE
+                    | GC_PARTY_ADD
+                    | GC_PARTY_LINK
+                    | GC_PARTY_UPDATE
+                    | GC_PARTY_PARAMETER
             ),
             "{note}: ahead of the REMOVE: {record:02x?}"
         );
@@ -52520,6 +52517,49 @@ fn cube_misses_and_close(alice: &mut Keyed) {
     );
     alice.send_record(&client_cube(9, 0, 0, 0));
     alice.quiet("an unknown sub-header is absorbed");
+}
+
+/// Regression test for `crates/prodomo/src/game_state/cube.rs` (`safebox_open` vs
+/// `storages.contains_key`): closing the safebox keeps the cached `AccountStorage` row
+/// (for the reload throttle), which must not permanently block `/cube open`.
+#[test]
+fn a_closed_safebox_does_not_block_cube_open() {
+    let Some((_database, server)) = cube_seed() else {
+        return;
+    };
+    let (mut alice, alchemist) = cube_first_login(&server);
+    alice.send_record(&client_click(alchemist));
+    let _ = alice.read_game();
+    alice.send_record(&client_script_answer(2));
+    assert_eq!(
+        alice.read_game(),
+        server_script(0, b"[DONE]"),
+        "Inchide ends the Alchemist quest chat"
+    );
+    // Open safebox: while open, `/cube open` is refused (`G/cuberenewal.cpp:336`).
+    alice.send_record(&slash(b"/safebox_password 000000"));
+    assert_eq!(alice.read_game(), [GC_SAFEBOX_SIZE, 9]);
+    alice.send_record(&slash(b"/cube open"));
+    assert_eq!(
+        alice.read_game(),
+        an_info_line(b"Cannot open crafting window"),
+        "an open safebox blocks /cube open"
+    );
+    // Close safebox: the cached `AccountStorage` stays in `storages`, with `safebox` closed.
+    alice.send_record(&slash(b"/safebox_close"));
+    assert_eq!(
+        alice.read_game(),
+        chat_packet(prodomo::chat::CHAT_COMMAND, 1, b"CloseSafebox"),
+        "safebox closed"
+    );
+    // Now `/cube open` must succeed and stream CLEAR, DATES, LOADING, OPEN.
+    alice.send_record(&slash(b"/cube open"));
+    assert_eq!(&alice.read_game()[0..2], &[GC_CUBE_RENEWAL, 1], "clear");
+    assert_eq!(&alice.read_game()[0..2], &[GC_CUBE_RENEWAL, 2], "date");
+    assert_eq!(&alice.read_game()[0..2], &[GC_CUBE_RENEWAL, 3], "loading");
+    assert_eq!(&alice.read_game()[0..2], &[GC_CUBE_RENEWAL, 0], "open");
+    drop(alice);
+    drop(server);
 }
 
 /// `ENVANTER_BLACK` (0xe2): the 1-byte unlock knock.

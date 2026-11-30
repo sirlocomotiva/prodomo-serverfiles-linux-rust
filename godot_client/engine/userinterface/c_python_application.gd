@@ -480,6 +480,12 @@ func Process() -> bool:
 		CEffectManager._instance.Update()
 	if CFlyingManager._instance != null:
 		CFlyingManager._instance.Update(m_fGlobalElapsedTime if m_fGlobalElapsedTime > 0.0 else 0.016)
+	var chrmgr_inst: CPythonCharacterManager = CPythonCharacterManager.Instance()
+	var main_inst_ev: CInstanceBase = chrmgr_inst.GetMainInstancePtr() if chrmgr_inst != null else null
+	if main_inst_ev != null:
+		var mp_ev: Vector3 = main_inst_ev.NEW_GetPixelPosition()
+		CGameEventManager.Instance().SetCenterPosition(mp_ev.x, mp_ev.y, mp_ev.z)
+	CGameEventManager.Instance().Update()
 	OnCameraUpdate()
 	OnMouseUpdate()
 	OnUIUpdate()

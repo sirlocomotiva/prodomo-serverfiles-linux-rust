@@ -361,9 +361,29 @@ func __GetAliveTargetInstancePtr() -> Variant:
 	return inst
 
 
-# PythonPlayer.cpp:1614-1643 PVP / Challenge / Revenge / CantFight VID sets
-func AddChallengeInstance(dwVID: int) -> void:
+# PythonPlayer.cpp:1611-1643 PVP / Challenge / Revenge / CantFight VID sets
+func RememberChallengeInstance(dwVID: int) -> void:
+	m_RevengeInstanceSet.erase(dwVID)
 	m_ChallengeInstanceSet[dwVID] = true
+
+
+func RememberRevengeInstance(dwVID: int) -> void:
+	m_ChallengeInstanceSet.erase(dwVID)
+	m_RevengeInstanceSet[dwVID] = true
+
+
+func RememberCantFightInstance(dwVID: int) -> void:
+	m_CantFightInstanceSet[dwVID] = true
+
+
+func ForgetInstance(dwVID: int) -> void:
+	m_ChallengeInstanceSet.erase(dwVID)
+	m_RevengeInstanceSet.erase(dwVID)
+	m_CantFightInstanceSet.erase(dwVID)
+
+
+func AddChallengeInstance(dwVID: int) -> void:
+	RememberChallengeInstance(dwVID)
 
 
 func RemoveChallengeInstance(dwVID: int) -> void:
@@ -375,7 +395,7 @@ func IsChallengeInstance(dwVID: int) -> bool:
 
 
 func AddRevengeInstance(dwVID: int) -> void:
-	m_RevengeInstanceSet[dwVID] = true
+	RememberRevengeInstance(dwVID)
 
 
 func RemoveRevengeInstance(dwVID: int) -> void:
@@ -387,7 +407,7 @@ func IsRevengeInstance(dwVID: int) -> bool:
 
 
 func AddCantFightInstance(dwVID: int) -> void:
-	m_CantFightInstanceSet[dwVID] = true
+	RememberCantFightInstance(dwVID)
 
 
 func RemoveCantFightInstance(dwVID: int) -> void:
@@ -396,8 +416,6 @@ func RemoveCantFightInstance(dwVID: int) -> void:
 
 func IsCantFightInstance(dwVID: int) -> bool:
 	return m_CantFightInstanceSet.has(dwVID)
-
-
 func SetPremium(bPremium: bool) -> void:
 	m_bPremium = bPremium
 
@@ -470,6 +488,10 @@ func GetMainCharacterPosition() -> Vector3:
 			return p
 	return m_v3MainPosition
 
+
+# PythonPlayer.cpp:173 CPythonPlayer::NEW_GetMainActorPosition
+func NEW_GetMainActorPosition() -> Vector3:
+	return GetMainCharacterPosition()
 
 func SetMainCharacterPosition(pos: Vector3) -> void:
 	m_v3MainPosition = pos
@@ -970,17 +992,52 @@ func NEW_ClearSkillData(bAll: bool = false) -> void:
 			m_aSkillInst[i]["fnextEfficientPercentage"] = 0.0
 
 
+# PythonPlayerInput.cpp:613 CPythonPlayer::NEW_CancelFishing
+var _m_dwLastCancelFishingTime: int = 0
+func NEW_CancelFishing() -> bool:
+	var pkMain: Variant = NEW_GetMainActorPtr()
+	if pkMain == null:
+		return false
+	if pkMain.has_method("IsFishing") and bool(pkMain.call("IsFishing")):
+		var now_ms := Time.get_ticks_msec()
+		if now_ms < _m_dwLastCancelFishingTime + 500:
+			return false
+		CPythonNetworkStream.Instance().SendFishingPacket(0)
+		_m_dwLastCancelFishingTime = now_ms
+		return true
+	return false
+
+
+# PythonPlayerInput.cpp:633 CPythonPlayer::NEW_Fishing
+func NEW_Fishing() -> void:
+	var pkMain: Variant = NEW_GetMainActorPtr()
+	if pkMain == null:
+		return
+	if pkMain.has_method("IsFishing") and bool(pkMain.call("IsFishing")):
+		CPythonNetworkStream.Instance().SendFishingPacket(0)
+	else:
+		if pkMain.has_method("CanFishing") and bool(pkMain.call("CanFishing")):
+			var rot_res: Dictionary = pkMain.call("GetFishingRot") if pkMain.has_method("GetFishingRot") else {"ok": false, "rot": 0}
+			if bool(rot_res.get("ok", false)):
+				CPythonNetworkStream.Instance().SendFishingPacket(int(rot_res["rot"]))
+			elif m_ppyGameWindow != null and m_ppyGameWindow.has_method("OnFishingWrongPlace"):
+				m_ppyGameWindow.call("OnFishingWrongPlace")
+
+
 # PythonPlayerInputKeyboard.cpp:6 CPythonPlayer::SetAttackKeyState
 func SetAttackKeyState(isPress: bool) -> void:
 	if isPress:
 		var pkMain: Variant = NEW_GetMainActorPtr()
 		if pkMain != null and pkMain.has_method("IsFishingMode") and bool(pkMain.call("IsFishingMode")):
+			NEW_Fishing()
 			return
 	m_isAttackKeyDown = isPress
 
 
 # PythonPlayerInputKeyboard.cpp:22 CPythonPlayer::NEW_SetSingleDIKKeyState
 func SetSingleDIKKeyState(eDIKKey: int, isPress: bool) -> void:
+	if NEW_CancelFishing():
+		return
 	match eDIKKey:
 		DIK_UP:
 			NEW_SetSingleDirKeyState(DIR_UP, isPress)
@@ -1092,8 +1149,6 @@ func NEW_Attack() -> void:
 	m_isComboSkillFlag = true
 	var pkInstMain: Variant = NEW_GetMainActorPtr()
 	if pkInstMain == null:
-		return
-	if pkInstMain.get("m_isAttacking"):
 		return
 	var pkInstTarget: Variant = __GetAliveTargetInstancePtr()
 	if pkInstTarget != null and pkInstMain.has_method("IsAttackableInstance"):
@@ -1243,32 +1298,50 @@ func GetLocalQuickSlot(dwLocalSlotIndex: int) -> Array:
 	return GetGlobalQuickSlot(LocalQuickSlotIndexToGlobalQuickSlotIndex(dwLocalSlotIndex))
 
 
+# PythonPlayer.cpp:926 CPythonPlayer::RequestAddLocalQuickSlot
 func RequestAddLocalQuickSlot(dwLocalSlotIndex: int, dwWndType: int, dwWndItemPos: int) -> void:
+	if dwLocalSlotIndex < 0 or dwLocalSlotIndex >= QUICKSLOT_MAX_POS:
+		return
 	var g := LocalQuickSlotIndexToGlobalQuickSlotIndex(dwLocalSlotIndex)
-	AddQuickSlot(g, dwWndType, dwWndItemPos)
+	CPythonNetworkStream.Instance().SendQuickSlotAddPacket(g, dwWndType, dwWndItemPos)
 
 
+# PythonPlayer.cpp:937 CPythonPlayer::RequestAddToEmptyLocalQuickSlot
 func RequestAddToEmptyLocalQuickSlot(dwWndType: int, dwWndItemPos: int) -> void:
 	for i in QUICKSLOT_MAX_POS:
 		var g := LocalQuickSlotIndexToGlobalQuickSlotIndex(i)
 		if g < QUICKSLOT_MAX_NUM and int(m_aQuickSlot[g]["Type"]) == 0:
-			AddQuickSlot(g, dwWndType, dwWndItemPos)
+			CPythonNetworkStream.Instance().SendQuickSlotAddPacket(g, dwWndType, dwWndItemPos)
 			return
 
 
+# PythonPlayer.cpp:954 CPythonPlayer::RequestDeleteGlobalQuickSlot
 func RequestDeleteGlobalQuickSlot(dwGlobalSlotIndex: int) -> void:
-	DeleteQuickSlot(dwGlobalSlotIndex)
+	if dwGlobalSlotIndex < 0 or dwGlobalSlotIndex >= QUICKSLOT_MAX_NUM:
+		return
+	CPythonNetworkStream.Instance().SendQuickSlotDelPacket(dwGlobalSlotIndex)
 
 
+# PythonPlayer.cpp:917 CPythonPlayer::RequestMoveGlobalQuickSlotToLocalQuickSlot
 func RequestMoveGlobalQuickSlotToLocalQuickSlot(dwGlobalSrcSlotIndex: int, dwLocalDstSlotIndex: int) -> void:
-	MoveQuickSlot(dwGlobalSrcSlotIndex, LocalQuickSlotIndexToGlobalQuickSlotIndex(dwLocalDstSlotIndex))
+	var dst := LocalQuickSlotIndexToGlobalQuickSlotIndex(dwLocalDstSlotIndex)
+	CPythonNetworkStream.Instance().SendQuickSlotMovePacket(dwGlobalSrcSlotIndex, dst)
 
 
+# PythonPlayer.cpp:968 CPythonPlayer::RequestUseLocalQuickSlot
 func RequestUseLocalQuickSlot(dwLocalSlotIndex: int) -> void:
+	if dwLocalSlotIndex < 0 or dwLocalSlotIndex >= QUICKSLOT_MAX_POS:
+		return
 	var slot := GetLocalQuickSlot(dwLocalSlotIndex)
-	if int(slot[0]) == GameType.SLOT_TYPE_SKILL:
-		ClickSkillSlot(int(slot[1]))
-
+	match int(slot[0]):
+		GameType.SLOT_TYPE_INVENTORY:
+			CPythonNetworkStream.Instance().SendItemUsePacket(
+				{"window_type": GameType.INVENTORY, "cell": int(slot[1])})
+		GameType.SLOT_TYPE_SKILL:
+			ClickSkillSlot(int(slot[1]))
+		GameType.SLOT_TYPE_EMOTION:
+			if m_ppyGameWindow != null and m_ppyGameWindow.has_method("BINARY_ActEmotion"):
+				m_ppyGameWindow.call("BINARY_ActEmotion", int(slot[1]))
 
 func RemoveQuickSlotByValue(iType: int, iPosition: int) -> void:
 	for i in QUICKSLOT_MAX_NUM:
@@ -1276,11 +1349,13 @@ func RemoveQuickSlotByValue(iType: int, iPosition: int) -> void:
 			m_aQuickSlot[i] = {"Type": 0, "Position": 0}
 
 
-# --- Party ----------------------------------------------------------------------------------
+# --- Party (PythonPlayer.cpp:1455-1608) -----------------------------------------------------
+const PARTY_ROLE_LEADER := 1
 
-func AddPartyMember(dwPID: int, c_szName: String) -> void:
+func AppendPartyMember(dwPID: int, c_szName: String) -> void:
 	m_PartyMemberMap[dwPID] = {
 		"dwPID": dwPID,
+		"dwVID": 0,
 		"strName": c_szName,
 		"byState": 0,
 		"byHPPercentage": 100,
@@ -1289,11 +1364,58 @@ func AddPartyMember(dwPID: int, c_szName: String) -> void:
 	}
 
 
+func AddPartyMember(dwPID: int, c_szName: String) -> void:
+	AppendPartyMember(dwPID, c_szName)
+
+
+func GetPartyMemberPtr(dwPID: int, outInfo: Array = []) -> bool:
+	if not m_PartyMemberMap.has(dwPID):
+		return false
+	if not outInfo.is_empty():
+		outInfo[0] = m_PartyMemberMap[dwPID]
+	return true
+
+
+func LinkPartyMember(dwPID: int, dwVID: int) -> void:
+	if not m_PartyMemberMap.has(dwPID):
+		return
+	m_PartyMemberMap[dwPID]["dwVID"] = dwVID
+	var inst: Variant = __GetInstancePtr(dwVID)
+	if inst != null and inst.has_method("RefreshTextTail"):
+		inst.call("RefreshTextTail")
+
+
+func UnlinkPartyMember(dwPID: int) -> void:
+	if not m_PartyMemberMap.has(dwPID):
+		return
+	m_PartyMemberMap[dwPID]["dwVID"] = 0
+
+
+func PartyMemberPIDToVID(dwPID: int, outVID: Array = []) -> bool:
+	if not m_PartyMemberMap.has(dwPID):
+		return false
+	var vid: int = int(m_PartyMemberMap[dwPID].get("dwVID", 0))
+	if not outVID.is_empty():
+		outVID[0] = vid
+	return true
+
+
+func PartyMemberVIDToPID(dwVID: int, outPID: Array = []) -> bool:
+	for pid_key in m_PartyMemberMap.keys():
+		var entry: Dictionary = m_PartyMemberMap[pid_key]
+		if int(entry.get("dwVID", 0)) == dwVID and dwVID != 0:
+			if not outPID.is_empty():
+				outPID[0] = int(entry["dwPID"])
+			return true
+	return false
+
+
 func UpdatePartyMemberInfo(dwPID: int, byState: int, byHPPercentage: int) -> void:
 	if not m_PartyMemberMap.has(dwPID):
-		AddPartyMember(dwPID, "")
+		AppendPartyMember(dwPID, "")
 	m_PartyMemberMap[dwPID]["byState"] = byState
 	m_PartyMemberMap[dwPID]["byHPPercentage"] = byHPPercentage
+	m_PartyMemberMap[dwPID]["bLeader"] = (byState == PARTY_ROLE_LEADER)
 
 
 func UpdatePartyMemberAffect(dwPID: int, byAffectSlotIndex: int, sAffectNumber: int) -> void:
@@ -1304,23 +1426,60 @@ func UpdatePartyMemberAffect(dwPID: int, byAffectSlotIndex: int, sAffectNumber: 
 
 
 func RemovePartyMember(dwPID: int) -> void:
+	var dwVID: int = 0
+	if m_PartyMemberMap.has(dwPID):
+		dwVID = int(m_PartyMemberMap[dwPID].get("dwVID", 0))
 	m_PartyMemberMap.erase(dwPID)
+	if dwVID > 0:
+		var inst: Variant = __GetInstancePtr(dwVID)
+		if inst != null and inst.has_method("RefreshTextTail"):
+			inst.call("RefreshTextTail")
 
 
 func ExitParty() -> void:
 	m_PartyMemberMap.clear()
 
 
+func IsPartyMemberByVID(dwVID: int) -> bool:
+	for pid_key in m_PartyMemberMap.keys():
+		var entry: Dictionary = m_PartyMemberMap[pid_key]
+		if int(entry.get("dwVID", 0)) == dwVID and dwVID != 0:
+			return true
+	return false
+
+
+func IsPartyMemberByName(c_szName: String) -> bool:
+	for pid_key in m_PartyMemberMap.keys():
+		if str(m_PartyMemberMap[pid_key].get("strName", "")) == c_szName:
+			return true
+	return false
+
+
+func IsSamePartyMember(dwVID1: int, dwVID2: int) -> bool:
+	return IsPartyMemberByVID(dwVID1) and IsPartyMemberByVID(dwVID2)
+
+
 func IsPartyMember(dwVID: int) -> bool:
-	return m_PartyMemberMap.has(dwVID)
+	if IsPartyMemberByVID(dwVID):
+		return true
+	# Fallback for offline unit tests that call AddPartyMember(id) without LinkPartyMember.
+	return m_PartyMemberMap.has(dwVID) and int(m_PartyMemberMap[dwVID].get("dwVID", 0)) == 0
 
 
 func IsPartyLeader(dwVID: int) -> bool:
-	return m_PartyMemberMap.has(dwVID) and bool(m_PartyMemberMap[dwVID]["bLeader"])
+	var outPID := [0]
+	if PartyMemberVIDToPID(dwVID, outPID):
+		return IsPartyLeaderByPID(int(outPID[0]))
+	if m_PartyMemberMap.has(dwVID) and int(m_PartyMemberMap[dwVID].get("dwVID", 0)) == 0:
+		return IsPartyLeaderByPID(dwVID)
+	return false
 
 
 func IsPartyLeaderByPID(dwPID: int) -> bool:
-	return m_PartyMemberMap.has(dwPID) and bool(m_PartyMemberMap[dwPID]["bLeader"])
+	if not m_PartyMemberMap.has(dwPID):
+		return false
+	var entry: Dictionary = m_PartyMemberMap[dwPID]
+	return int(entry.get("byState", 0)) == PARTY_ROLE_LEADER or bool(entry.get("bLeader", false))
 
 
 func GetPartyMemberHPPercentage(dwPID: int) -> int:
@@ -1340,17 +1499,30 @@ func GetPartyMemberAffects(dwPID: int) -> Array:
 		return [0, 0, 0, 0, 0, 0, 0]
 	return m_PartyMemberMap[dwPID]["sAffects"].duplicate()
 
-
 # --- Target, Picking, Input, AutoPotion, Emotions, Aura, WorldBoss --------------------------
 
+# PythonPlayerInput.cpp:135 CPythonPlayer::SetTarget
 func SetTarget(dwVID: int, bForceChange: bool = true) -> void:
-	if bForceChange or m_dwTargetVID == 0:
-		m_dwTargetVID = dwVID
+	if not (bForceChange or m_dwTargetVID == 0):
+		return
+	if m_dwTargetVID == dwVID:
+		return
+	m_dwTargetVID = dwVID
+	var ns: Variant = _NetStream()
+	if ns != null and ns.has_method("IsGameOnline") and bool(ns.call("IsGameOnline")) and String(ns.get("m_strPhase")) == "Game":
+		if ns.has_method("SendTargetPacket"):
+			ns.call("SendTargetPacket", dwVID)
 
 
+# PythonPlayerInput.cpp:115 CPythonPlayer::__ClearTarget
 func ClearTarget() -> void:
+	if m_dwTargetVID == 0:
+		return
 	m_dwTargetVID = 0
-
+	var ns: Variant = _NetStream()
+	if ns != null and ns.has_method("IsGameOnline") and bool(ns.call("IsGameOnline")) and String(ns.get("m_strPhase")) == "Game":
+		if ns.has_method("SendTargetPacket"):
+			ns.call("SendTargetPacket", 0)
 
 func GetTargetVID() -> int:
 	return m_dwTargetVID

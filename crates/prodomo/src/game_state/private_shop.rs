@@ -644,7 +644,10 @@ impl GameState {
             );
             return None;
         }
-        if self.is_observing(vid) || self.edits_private_shop(vid) || self.under_refine(vid) {
+        // `CHARACTER::CanHandleItem` (`G/char_item.cpp:213-247`): an open personal-shop
+        // build panel (`edits_private_shop`) does NOT block `BuildPrivateShop` (`G/char.cpp:11991`);
+        // only observer mode, legacy bundle shop, refine, cube, sash, changelook, or aura do.
+        if self.is_observing(vid) || !self.private_can_handle_item(vid) {
             self.tell(
                 vid,
                 actor,

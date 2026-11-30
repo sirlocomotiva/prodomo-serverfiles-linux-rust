@@ -224,6 +224,8 @@ func LoadMap(c_szMapPathName: String, x: float, y: float, z: float) -> bool:
 		_map_outdoor.call("load_map", c_szMapPathName)
 		if (x != 0.0 or y != 0.0) and _map_outdoor.has_method("preload_around"):
 			_map_outdoor.call("preload_around", Vector3(x * 0.01, z * 0.01, y * 0.01))
+	# PythonBackground.cpp:769 CPythonMiniMap::Instance().LoadAtlas()
+	CPythonMiniMap.Instance().LoadAtlas()
 	return true
 
 # PythonBackground.cpp:465 CPythonBackground::Warp
@@ -427,6 +429,12 @@ func isAttrOn(fx: float, fy: float, byAttr: int) -> bool:
 	if _map_outdoor != null and is_instance_valid(_map_outdoor) and _map_outdoor.has_method("get_attr"):
 		var attr: int = int(_map_outdoor.call("get_attr", fx * 0.01, fy * 0.01))
 		return (attr & byAttr) != 0
+	return false
+
+# MapManager.cpp:270 CMapManager::IsWaterPixelPosition (delegated through CPythonBackground)
+func IsWater(fx: float, fy: float) -> bool:
+	if _map_outdoor != null and is_instance_valid(_map_outdoor) and _map_outdoor.has_method("is_water"):
+		return bool(_map_outdoor.call("is_water", fx * 0.01, fy * 0.01))
 	return false
 
 # PythonBackground.cpp:770 CPythonBackground::SetShadowLevel

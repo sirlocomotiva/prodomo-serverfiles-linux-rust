@@ -254,13 +254,42 @@ func _test_graphics_textures_text_colors() -> void:
 	var sm := CStateManager.Instance()
 	sm.SetRenderState(CStateManager.D3DRS_ALPHABLENDENABLE, 1)
 	_check(sm.GetRenderState(CStateManager.D3DRS_ALPHABLENDENABLE) == 1, "CStateManager tracks D3DRS render states")
-	_check(CGraphicBase.DEFAULT_IB_INDICES.size() == CGraphicBase.DEFAULT_IB_NUM, "CGraphicBase exposes all 7 default index buffers")
+	var ib_rect: PackedInt32Array = CGraphicBase.GetDefaultIndexBuffer(CGraphicBase.DEFAULT_IB_FILL_RECT)
+	var ib_cube: PackedInt32Array = CGraphicBase.GetDefaultIndexBuffer(CGraphicBase.DEFAULT_IB_FILL_CUBE)
+	_check(CGraphicBase.DEFAULT_IB_INDICES.size() == CGraphicBase.DEFAULT_IB_NUM
+		and ib_rect.size() == 6 and ib_rect[0] == 0 and ib_rect[1] == 2 and ib_rect[2] == 1 and ib_rect[5] == 1
+		and ib_cube.size() == 36,
+		"CGraphicBase exposes all 7 default index buffers with exact rect/cube index layouts",
+		"rect=%s cube_len=%d" % [str(ib_rect), ib_cube.size()])
 
+	# Real shader compilation + uniform binding verification across all 5 core 3D shaders (engine.lib.buffers_shaders)
+	var shader_checks := [
+		["res://shaders/terrain_splat.gdshader", &"ambient_boost", 0.42],
+		["res://shaders/water.gdshader", &"bob_amplitude", 0.15],
+		["res://shaders/speed_tree.gdshader", &"wind_strength", 0.25],
+		["res://shaders/skybox_gradient.gdshader", &"night_factor", 0.75],
+		["res://shaders/metin2_character.gdshader", &"specular_power", 0.65],
+	]
 	var shaders_ok := true
-	for spath in ["res://shaders/terrain_splat.gdshader", "res://shaders/water.gdshader", "res://shaders/speed_tree.gdshader", "res://shaders/skybox_gradient.gdshader"]:
-		if not ResourceLoader.exists(spath):
+	var shader_fail_detail := ""
+	for entry in shader_checks:
+		var spath: String = entry[0]
+		var uname: StringName = entry[1]
+		var uval: float = float(entry[2])
+		var sh := load(spath) as Shader
+		if sh == null or sh.code.is_empty():
 			shaders_ok = false
-	_check(shaders_ok, "Core 3D shaders present (terrain_splat, water, speed_tree, skybox_gradient)")
+			shader_fail_detail = "load failed: %s" % spath
+			break
+		var mat := ShaderMaterial.new()
+		mat.shader = sh
+		mat.set_shader_parameter(uname, uval)
+		var got_val: Variant = mat.get_shader_parameter(uname)
+		if got_val == null or not is_equal_approx(float(got_val), uval):
+			shaders_ok = false
+			shader_fail_detail = "uniform %s on %s got=%s" % [String(uname), spath, str(got_val)]
+			break
+	_check(shaders_ok, "Core 3D shaders compile and bind ShaderMaterial uniforms (terrain_splat, water, speed_tree, skybox_gradient, metin2_character)", shader_fail_detail)
 
 	# CGraphicDib + CBlockTexture + CDibBar (engine.lib.textures)
 	var dib := CGraphicDib.new()
@@ -462,40 +491,75 @@ func _test_terrain_map_weather_trees() -> void:
 	var vfs: Node = root.get_node_or_null("VFS")
 	if vfs != null and bool(vfs.get(&"is_ready")):
 		var spt_files: PackedStringArray = vfs.call(&"list_files", "", ".spt")
-		if spt_files.size() > 0:
-			var tnode: Node3D = TerrainChunk.instantiate_tree_object(spt_files[0], Vector3(10.0, 0.0, 10.0), Basis.IDENTITY, 1.0)
-			if tnode != null:
-				var found_lod := false
-				var found_wind := false
-				var stack: Array[Node] = [tnode]
-				while not stack.is_empty():
-					var cur: Node = stack.pop_back()
-					if cur is MeshInstance3D:
-						var m3d := cur as MeshInstance3D
-						if m3d.visibility_range_end > 0.0:
-							found_lod = true
-						if m3d.mesh != null:
-							for si in range(m3d.mesh.get_surface_count()):
-								var smat: Material = m3d.mesh.surface_get_material(si)
-								if smat is ShaderMaterial:
-									found_wind = true
-					for ch in cur.get_children():
-						stack.append(ch)
-				_check(found_lod and found_wind,
-					"TerrainChunk.instantiate_tree_object wires SpeedTree wind ShaderMaterial + distance LOD",
-					"spt=%s" % spt_files[0])
-				tnode.free()
-			else:
-				_check(true, "Sample .spt lacked converted .glb (fallback safe)")
+		var found_tree := false
+		var found_lod := false
+		var found_wind := false
+		var tested_spt := ""
+		for spt_path in spt_files:
+			var tnode: Node3D = TerrainChunk.instantiate_tree_object(spt_path, Vector3(10.0, 0.0, 10.0), Basis.IDENTITY, 1.0)
+			if tnode == null:
+				continue
+			found_tree = true
+			tested_spt = spt_path
+			var stack: Array[Node] = [tnode]
+			while not stack.is_empty():
+				var cur: Node = stack.pop_back()
+				if cur is MeshInstance3D:
+					var m3d := cur as MeshInstance3D
+					if m3d.visibility_range_end > 0.0:
+						found_lod = true
+					if m3d.mesh != null:
+						for si in range(m3d.mesh.get_surface_count()):
+							var smat: Material = m3d.mesh.surface_get_material(si)
+							if smat is ShaderMaterial:
+								found_wind = true
+				for ch in cur.get_children():
+					stack.append(ch)
+			tnode.free()
+			if found_lod and found_wind:
+				break
+		_check(found_tree and found_lod and found_wind,
+			"TerrainChunk.instantiate_tree_object wires SpeedTree wind ShaderMaterial + distance LOD",
+			"spt=%s tree=%s lod=%s wind=%s" % [tested_spt, str(found_tree), str(found_lod), str(found_wind)])
 
-	# SkyboxEnvironment .msenv fog/light/snow (engine.lib.lights_sky, engine.map.weather)
+	# SkyboxEnvironment .msenv fog/light/snow weather transitions (engine.lib.lights_sky, engine.map.weather)
 	var sky := SkyboxEnvironment.new()
 	root.add_child(sky)
-	sky.apply_settings()
+	var bg_w := CPythonBackground.Instance()
+	var orig_snow: bool = GameSettings.snow_mode if GameSettings else false
+	var orig_night: bool = GameSettings.night_mode if GameSettings else false
+	var orig_fog: bool = GameSettings.fog_mode if GameSettings else true
+	bg_w.AttachMapOutdoor(null, sky)
 	sky.set_snow_focus(Vector3(100.0, 5.0, 200.0))
-	_check(sky.world_env != null and sky.sun_light != null and sky.snow_particles != null
-		and is_equal_approx(sky.snow_particles.position.x, 100.0) and is_equal_approx(sky.snow_particles.position.y, 23.0),
-		"SkyboxEnvironment builds sky shader, directional sun light, and positioned snow particles")
+	bg_w.EnableSnowEnvironment()
+	var snow_on_ok: bool = bg_w.IsSnowEnabled() and sky.snow_particles != null and sky.snow_particles.emitting and sky.snow_particles.visible
+	bg_w.DisableSnowEnvironment()
+	var snow_off_ok: bool = (not bg_w.IsSnowEnabled()) and sky.snow_particles != null and (not sky.snow_particles.emitting) and (not sky.snow_particles.visible)
+	_check(snow_on_ok and snow_off_ok and is_equal_approx(sky.snow_particles.position.x, 100.0) and is_equal_approx(sky.snow_particles.position.y, 23.0),
+		"CPythonBackground EnableSnow/DisableSnow toggles SkyboxEnvironment snow particle emission & focus")
+	if GameSettings:
+		GameSettings.night_mode = true
+		sky.apply_settings()
+		var night_ok: bool = is_equal_approx(float(sky.sky_material.get_shader_parameter(&"night_factor")), 1.0) and sky.sun_light.light_energy < 0.6
+		GameSettings.night_mode = false
+		sky.apply_settings()
+		var day_ok: bool = is_equal_approx(float(sky.sky_material.get_shader_parameter(&"night_factor")), 0.0) and sky.sun_light.light_energy > 1.0
+		GameSettings.fog_mode = false
+		sky.apply_settings()
+		var fog_off_ok: bool = not sky.environment.fog_enabled
+		GameSettings.fog_mode = true
+		sky.apply_settings()
+		var fog_on_ok: bool = sky.environment.fog_enabled
+		_check(night_ok and day_ok and fog_off_ok and fog_on_ok,
+			"SkyboxEnvironment switches night/day shader factor, sun energy, and depth fog dynamically")
+		GameSettings.snow_mode = orig_snow
+		GameSettings.night_mode = orig_night
+		GameSettings.fog_mode = orig_fog
+	var env_reg: bool = bg_w.RegisterEnvironmentData(0, "d:/ymir work/environment/a1.msenv")
+	var env_set: bool = bg_w.SetEnvironmentData(0)
+	_check(env_reg and env_set and sky.current_env_path == "d:/ymir work/environment/a1.msenv",
+		"CPythonBackground RegisterEnvironmentData/SetEnvironmentData loads converted .msenv into SkyboxEnvironment",
+		"path=%s" % sky.current_env_path)
 
 	# MapOutdoor <-> CPythonBackground sync (engine.map.outdoor, engine.map.areas)
 	var bg := CPythonBackground.Instance()
@@ -821,10 +885,34 @@ Group MotionEventData
 	var nam := CNetworkActorManager.new()
 	nam.SetMainActorVID(5001)
 	nam.AppendActor({"m_dwVID": 7001, "m_dwRace": 101, "m_lCurX": 1000, "m_lCurY": 2000, "m_stName": "Mob"})
-	nam.MoveActor({"m_dwVID": 7001, "m_lDstX": 1500, "m_lDstY": 2500, "m_dwDuration": 500})
+	var has_after_append: bool = nam.m_kNetActorDict.has(7001)
+	nam.MoveActor({"m_dwVID": 7001, "m_lPosX": 1500, "m_lPosY": 2500, "m_dwDuration": 500})
+	var dst_after_move: int = nam.m_kNetActorDict[7001].m_lDstX if nam.m_kNetActorDict.has(7001) else -1
 	nam.RemoveActor(7001)
+	var gone_after_remove: bool = not nam.m_kNetActorDict.has(7001)
 	nam.Destroy()
-	_check(true, "CNetworkActorManager AppendActor/MoveActor/RemoveActor/Destroy run cleanly")
+	_check(has_after_append and dst_after_move == 1500 and gone_after_remove and nam.m_kNetActorDict.is_empty(),
+		"CNetworkActorManager AppendActor/MoveActor/RemoveActor/Destroy mutate m_kNetActorDict accurately",
+		"append=%s dst=%d gone=%s" % [str(has_after_append), dst_after_move, str(gone_after_remove)])
+
+	# CGameEventManager screen-waving range culling (engine.events)
+	var gb_ev := CGraphicBase.new()
+	gb_ev.InitScreenEffect()
+	var gev := CGameEventManager.Instance()
+	gev.SetCenterPosition(1000.0, 2000.0, 0.0)
+	_check(gev.m_CenterPosition == Vector3(1000.0, -2000.0, 0.0),
+		"CGameEventManager.SetCenterPosition stores (+x, -y, +z) per GameEventManager.cpp:6")
+	# Out-of-range actor (distance 9000 > range 500) must not trigger waving
+	gev.ProcessEventScreenWaving(Vector3(10000.0, -2000.0, 0.0), {"iAffectingRange": 500, "fDurationTime": 1.5, "iPower": 7})
+	var culled_ok: bool = CGraphicBase.ms_iWavingPower == 0
+	# In-range actor (distance ~111.8 <= range 500) triggers CGraphicBase waving
+	var now_ms := Time.get_ticks_msec()
+	gev.ProcessEventScreenWaving(Vector3(1100.0, -2050.0, 0.0), {"iAffectingRange": 500, "fDurationTime": 1.5, "iPower": 7})
+	var triggered_ok: bool = CGraphicBase.ms_iWavingPower == 7 and CGraphicBase.ms_dwWavingEndTime >= now_ms + 1000
+	gb_ev.InitScreenEffect()
+	_check(culled_ok and triggered_ok,
+		"CGameEventManager.ProcessEventScreenWaving culls out-of-range actors and triggers screen waving in range",
+		"culled=%s triggered=%s" % [str(culled_ok), str(triggered_ok)])
 
 	# ItemDB / CItemManager (engine.items)
 	var item_db: Node = root.get_node_or_null("ItemDB")
@@ -1022,4 +1110,42 @@ func _test_insult_and_app_process() -> void:
 		app_inst = CPythonApplication.new()
 	var ok_proc: bool = app_inst.Process()
 	_check(ok_proc, "CPythonApplication.Process() ticks network, background, effects, flying, and guild marks cleanly")
+
+	# Multi-cycle combo cache integrity regression (must never .clear() shared RaceManager dicts across 4-hit cycles)
+	var chrmgr_r := CPythonCharacterManager.Instance()
+	chrmgr_r.DeleteAllInstances()
+	var cd_r := CInstanceBase.SCreateData.new()
+	cd_r.m_dwVID = 9001; cd_r.m_dwRace = 0; cd_r.m_dwWeapon = 10
+	cd_r.m_bType = CInstanceBase.TYPE_PC; cd_r.m_stName = "ComboReg"
+	cd_r.m_lPosX = 59700; cd_r.m_lPosY = 59000; cd_r.m_isMain = true
+	var hero_r: CInstanceBase = chrmgr_r.CreateInstance(cd_r)
+	chrmgr_r.SetMainInstance(9001)
+	var cd_m := CInstanceBase.SCreateData.new()
+	cd_m.m_dwVID = 9002; cd_m.m_dwRace = 101; cd_m.m_bType = CInstanceBase.TYPE_ENEMY
+	cd_m.m_stName = "DogReg"; cd_m.m_lPosX = 59720; cd_m.m_lPosY = 59050
+	var dog_r: CInstanceBase = chrmgr_r.CreateInstance(cd_m)
+	hero_r.NEW_LookAtDestInstance(dog_r)
+	var hits_cycle1 := 0
+	var hits_cycle2 := 0
+	var prev_hit_size := 0
+	for step in range(280):
+		hero_r.InputComboAttack(hero_r.GetRotation())
+		hero_r.m_fSecondElapsed = 0.016
+		hero_r.m_fLocalTime += 0.016
+		hero_r.CurrentMotionProcess()
+		hero_r.ComboProcess()
+		hero_r.AttackProcess()
+		var cur_hit_size: int = hero_r.m_HitDataMap.size()
+		if cur_hit_size > prev_hit_size:
+			if step < 120:
+				hits_cycle1 += 1
+			else:
+				hits_cycle2 += 1
+		prev_hit_size = cur_hit_size
+	var rm_r: Variant = hero_r._GetRaceManager()
+	var cached_c1: Dictionary = rm_r.call("resolve_melee_motion_data", 0, 1, 10, false) if rm_r != null else {}
+	_check(hits_cycle1 >= 3 and hits_cycle2 >= 2 and float(cached_c1.get("duration", 0.0)) > 0.5,
+		"CInstanceBase multi-cycle combo preserves RaceManager cache and continues hitting past cycle 1",
+		"c1=%d c2=%d dur=%.2f" % [hits_cycle1, hits_cycle2, float(cached_c1.get("duration", 0.0))])
+	chrmgr_r.DeleteAllInstances()
 	await _tree.process_frame

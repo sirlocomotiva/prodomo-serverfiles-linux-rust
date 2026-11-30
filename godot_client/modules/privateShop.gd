@@ -401,6 +401,18 @@ static func GetProjectPosition(iVirtualID: int, iHeight: int) -> Array:
 	var inst: Variant = CPythonPrivateShopManager.Instance().GetPrivateShopInstance(iVirtualID)
 	if inst == null:
 		return [-100, -100]
+	var app_scr: Variant = ResourceLoader.load("res://engine/userinterface/c_python_application.gd")
+	if app_scr != null and app_scr.has_method("Instance"):
+		var app_inst: Object = app_scr.call("Instance")
+		if app_inst != null and app_inst.has_method("_GetCurrentCamera"):
+			var cam_node: Variant = app_inst.call("_GetCurrentCamera")
+			var cam3d: Camera3D = cam_node.get("camera") as Camera3D if cam_node != null else null
+			if cam3d != null and is_instance_valid(cam3d):
+				var gpos := CInstanceBase.Metin2ToGodotPos(Vector3(float(inst["x"]), -float(inst["y"]), float(inst["z"]) + float(iHeight)))
+				if cam3d.is_position_behind(gpos):
+					return [-100, -100]
+				var sp: Vector2 = cam3d.unproject_position(gpos)
+				return [int(sp.x), int(sp.y)]
 	var grp_obj: Object = CPythonPrivateShopManager._get_graphic()
 	if grp_obj != null and grp_obj.has_method("ProjectPosition"):
 		var proj: Variant = grp_obj.call("ProjectPosition", float(inst["x"]), float(inst["y"]), float(inst["z"]) + float(iHeight))

@@ -165,7 +165,7 @@ impl GameState {
         }
         if self.trading.contains_key(&vid)
             || self.browsing.contains_key(&vid)
-            || self.storages.contains_key(&vid)
+            || self.safebox_open(vid)
             || self.cubes.contains_key(&vid)
             || self.aura_windows.contains_key(&vid)
         {
