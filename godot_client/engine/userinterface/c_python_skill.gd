@@ -966,33 +966,46 @@ func RegisterSkillTable(c_szFileName: String) -> bool:
 		if tv == null:
 			continue
 		var tokens: PackedStringArray = tv
-		if tokens.size() != TABLE_TOKEN_TYPE_MAX_NUM:
+		var is_proto_27: bool = tokens.size() >= 15
+		if not is_proto_27 and tokens.size() != TABLE_TOKEN_TYPE_MAX_NUM:
 			continue
 		var iVnum := CItemManager._atoi(tokens[TABLE_TOKEN_TYPE_VNUM])
 		if not m_SkillDataMap.has(iVnum):
 			continue
 		var rSkillData: SSkillData = m_SkillDataMap[iVnum]
 
-		if not tokens[TABLE_TOKEN_TYPE_SP_COST_POLY].is_empty():
-			rSkillData.strNeedSPFormula = tokens[TABLE_TOKEN_TYPE_SP_COST_POLY]
-		if not tokens[TABLE_TOKEN_TYPE_COOLDOWN_POLY].is_empty():
-			rSkillData.strCoolTimeFormula = tokens[TABLE_TOKEN_TYPE_COOLDOWN_POLY]
-		if not tokens[TABLE_TOKEN_TYPE_DURATION_SP_COST_POLY].is_empty():
-			rSkillData.strContinuationSPFormula = tokens[TABLE_TOKEN_TYPE_DURATION_SP_COST_POLY]
-		if not tokens[TABLE_TOKEN_TYPE_TARGET_RANGE].is_empty():
-			rSkillData.dwTargetRange = CItemManager._atoi(tokens[TABLE_TOKEN_TYPE_TARGET_RANGE])
-		rSkillData.strDuration = tokens[TABLE_TOKEN_TYPE_DURATION_POLY]
+		# The 27-column rows follow the `skill_proto` dump order (`legacy/sql/gamedata/player.sql`):
+		# 0 dwVnum, 2 bType, 3 bLevelStep, 4 bMaxLevel, 5 bLevelLimit, 7 szPointPoly,
+		# 8 szSPCostPoly, 9 szDurationPoly, 10 szDurationSPCostPoly, 11 szCooldownPoly.
+		var tok_max_level: String = tokens[4] if is_proto_27 else tokens[TABLE_TOKEN_TYPE_MAX_LEVEL]
+		var tok_level_limit: String = tokens[5] if is_proto_27 else tokens[TABLE_TOKEN_TYPE_LEVEL_LIMIT]
+		var tok_point_poly: String = tokens[7] if is_proto_27 else tokens[TABLE_TOKEN_TYPE_POINT_POLY]
+		var tok_sp_cost: String = tokens[8] if is_proto_27 else tokens[TABLE_TOKEN_TYPE_SP_COST_POLY]
+		var tok_duration: String = tokens[9] if is_proto_27 else tokens[TABLE_TOKEN_TYPE_DURATION_POLY]
+		var tok_dur_sp: String = tokens[10] if is_proto_27 else tokens[TABLE_TOKEN_TYPE_DURATION_SP_COST_POLY]
+		var tok_cooldown: String = tokens[11] if is_proto_27 else tokens[TABLE_TOKEN_TYPE_COOLDOWN_POLY]
+		var tok_range: String = (tokens[26] if tokens.size() > 26 else "") if is_proto_27 else tokens[TABLE_TOKEN_TYPE_TARGET_RANGE]
 
-		if not tokens[TABLE_TOKEN_TYPE_MAX_LEVEL].is_empty():
-			var maxLevel := CItemManager._atoi(tokens[TABLE_TOKEN_TYPE_MAX_LEVEL])
+		if not tok_sp_cost.is_empty():
+			rSkillData.strNeedSPFormula = tok_sp_cost
+		if not tok_cooldown.is_empty():
+			rSkillData.strCoolTimeFormula = tok_cooldown
+		if not tok_dur_sp.is_empty():
+			rSkillData.strContinuationSPFormula = tok_dur_sp
+		if not tok_range.is_empty():
+			rSkillData.dwTargetRange = CItemManager._atoi(tok_range)
+		rSkillData.strDuration = tok_duration
+
+		if not tok_max_level.is_empty():
+			var maxLevel := CItemManager._atoi(tok_max_level)
 			if maxLevel > 1:
 				rSkillData.byMaxLevel = maxLevel & 0xff
-		if not tokens[TABLE_TOKEN_TYPE_LEVEL_LIMIT].is_empty():
-			var levelLimit := CItemManager._atoi(tokens[TABLE_TOKEN_TYPE_LEVEL_LIMIT])
+		if not tok_level_limit.is_empty():
+			var levelLimit := CItemManager._atoi(tok_level_limit)
 			if rSkillData.byLevelLimit > 1:
 				rSkillData.byLevelLimit = levelLimit & 0xff
 
-		var c_strPointPoly := tokens[TABLE_TOKEN_TYPE_POINT_POLY]
+		var c_strPointPoly := tok_point_poly
 		var use_skill_proto := not (iVnum == 34 or (iVnum >= 151 and iVnum <= 157))
 		if not rSkillData.AffectDataVector.is_empty() and use_skill_proto:
 			var affect: Dictionary = rSkillData.AffectDataVector[0]
@@ -1015,7 +1028,7 @@ func RegisterSkill(dwSkillIndex: int, c_szFileName: String) -> bool:
 	var vfs := _Vfs()
 	if vfs == null:
 		return false
-	var data: PackedByteArray = vfs.read_file(c_szFileName)
+	var data: PackedByteArray = vfs.read_bytes(c_szFileName)
 	if data.is_empty():
 		return false
 	var rSkillData := SSkillData.new()

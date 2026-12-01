@@ -234,7 +234,10 @@ const ENVANTER_BLACK := 226 # Packet.h:87
 const HEADER_CG_PRIVATE_SHOP := 236 # Packet.h:88
 const HEADER_CG_WHISPER_DETAILS := 239 # Packet.h:89
 const HEADER_CG_GAYA_SYSTEM := 241 # Packet.h:90
-const HEADER_CG_CHANGE_LANGUAGE := 245 # Packet.h:91
+# The Reference value (Packet.h:91). The legacy server listens on 238 instead
+# (server/server/game/packet.h:90), so a Reference language change never reached it;
+# the Rewrite accepts both bytes (ledger 754, docs/PROTOCOL_NOTES.md).
+const HEADER_CG_CHANGE_LANGUAGE := 245
 const HEADER_CG_KEY_AGREEMENT := 251 # Packet.h:92
 const HEADER_GC_ITEM_DROP := 23 # Packet.h:119
 const HEADER_GC_ITEM_UNBIND_TIME := 33 # Packet.h:128

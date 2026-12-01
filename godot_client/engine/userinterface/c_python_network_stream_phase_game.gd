@@ -52,8 +52,8 @@ const _DUEL_NONE := 0
 const _DUEL_CANNOTATTACK := 1
 const _DUEL_START := 2
 
-# Packet.h ENVANTER_BLACK (HEADER_CG_ENVANTER = 205).
-const _ENVANTER_BLACK := 205
+# Packet.h:87 / server/server/game/packet.h:88 ENVANTER_BLACK = 226 (0xE2).
+const _ENVANTER_BLACK := Packet.ENVANTER_BLACK
 
 
 # --- Refresh helpers --------------------------------------------------------------------------
@@ -1386,6 +1386,8 @@ func SendExchangeItemAddPacket(ItemPos: Dictionary, byDisplayPos: int) -> bool:
 
 
 # PythonNetworkStreamPhaseGame.cpp:2584 CPythonNetworkStream::SendExchangeItemDelPacket
+# Never sends: the Reference asserts and returns before its send, and no Python UI
+# calls it, so the Reference client never emits EXCHANGE/ITEM_DEL on the wire.
 func SendExchangeItemDelPacket(_pos: int) -> bool:
 	push_error("Can't be called function - CPythonNetworkStream::SendExchangeItemDelPacket")
 	return true
@@ -2275,14 +2277,16 @@ func RecvGuild() -> bool:
 				_CallInstance("CPythonGuild", "ClearComment")
 				var off := 1
 				for _i in count:
-					if off + 4 + Packet.CHARACTER_NAME_MAX_LEN + 50 > body.size():
+					# The row is 80 bytes: the id, `char[CHARACTER_NAME_MAX_LEN+1]` (25) and
+					# `char[GULID_COMMENT_MAX_LEN+1]` (51) (`PhaseGame.cpp:4125-4130`, `Packet.h:271`).
+					if off + 4 + Packet.CHARACTER_NAME_MAX_LEN + 1 + 51 > body.size():
 						break
 					var dwID := body.decode_u32(off)
 					off += 4
-					var cName := Packet.CString(body.slice(off, off + Packet.CHARACTER_NAME_MAX_LEN))
-					off += Packet.CHARACTER_NAME_MAX_LEN
-					var cMsg := Packet.CString(body.slice(off, off + 50))
-					off += 50
+					var cName := Packet.CString(body.slice(off, off + Packet.CHARACTER_NAME_MAX_LEN + 1))
+					off += Packet.CHARACTER_NAME_MAX_LEN + 1
+					var cMsg := Packet.CString(body.slice(off, off + 51))
+					off += 51
 					_CallInstance("CPythonGuild", "RegisterComment", [dwID, cName, cMsg])
 				__RefreshGuildWindowBoardPage()
 		_GUILD_SUBHEADER_GC_CHANGE_EXP:
@@ -2476,10 +2480,10 @@ func RecvWalkModePacket() -> bool:
 		return false
 	var pInst: Variant = _CallInstance("CPythonCharacterManager", "GetInstancePtr", [int(pkt["vid"])], null)
 	if pInst != null:
-		if int(pkt["mode"]) == 0:
-			_CallMember(pInst, "CInstanceBase", "SetWalkMode")
-		else:
+		if int(pkt["mode"]) == 0: # WALKMODE_RUN = 0, WALKMODE_WALK = 1 (PythonNetworkStreamPhaseGame.cpp:4574)
 			_CallMember(pInst, "CInstanceBase", "SetRunMode")
+		else:
+			_CallMember(pInst, "CInstanceBase", "SetWalkMode")
 	return true
 
 
@@ -2559,13 +2563,14 @@ func RecvNPCList() -> bool:
 	var rem := int(pkt["size"]) - Packet.SizeOf("TPacketGCNPCPosition")
 	if rem < 0:
 		return false
+	_CallInstance("CPythonMiniMap", "ClearAtlasMarkInfo", [])
 	var entrySize := Packet.SizeOf("TNPCPosition")
 	var readable := mini(count, rem / entrySize)
 	for _i in readable:
 		var npc := RecvPacket("TNPCPosition")
 		if npc.is_empty():
 			return false
-		_CallInstance("CPythonMiniMap", "RegisterAtlasWindowNPC",
+		_CallInstance("CPythonMiniMap", "RegisterAtlasMark",
 			[int(npc["bType"]), Packet.CString(npc["name"]), int(npc["x"]), int(npc["y"])])
 	var left := rem - readable * entrySize
 	if left > 0:
@@ -2760,22 +2765,35 @@ func RecvSashPacket() -> bool:
 	var pkt := RecvPacket("TPacketSash")
 	if pkt.is_empty():
 		return false
+	var b_win: bool = int(pkt["bWindow"]) != 0
+	var b_pos: int = int(pkt["bPos"])
+	var dw_price: int = int(pkt["dwPrice"])
 	match int(pkt["subheader"]):
 		0: # SASH_SUBHEADER_GC_OPEN
 			_CallInstance("CPythonSash", "Clear")
-			_CallPhaseWnd(PHASE_WINDOW_GAME, "ActSash", [1, int(pkt["bWindow"]) != 0])
+			_CallPhaseWnd(PHASE_WINDOW_GAME, "ActSash", [1, b_win])
 		1: # SASH_SUBHEADER_GC_CLOSE
 			_CallInstance("CPythonSash", "Clear")
-			_CallPhaseWnd(PHASE_WINDOW_GAME, "ActSash", [0, false])
+			_CallPhaseWnd(PHASE_WINDOW_GAME, "ActSash", [2, b_win])
 		2: # SASH_SUBHEADER_GC_ADDED
-			_CallInstance("CPythonSash", "AddMaterial", [int(pkt["bPos"]), pkt["tPos"], int(pkt["dwPrice"])])
-			_CallPhaseWnd(PHASE_WINDOW_GAME, "AlertSash", [int(pkt["bWindow"]) != 0])
+			var t_pos: Dictionary = pkt["tPos"] if pkt["tPos"] is Dictionary else {}
+			_CallInstance("CPythonSash", "AddMaterial", [dw_price, b_pos, int(t_pos.get("cell", 0))])
+			if b_pos == 1:
+				_CallInstance("CPythonSash", "AddResult", [int(pkt["dwItemVnum"]), int(pkt["dwMinAbs"]), int(pkt["dwMaxAbs"])])
+				_CallPhaseWnd(PHASE_WINDOW_GAME, "AlertSash", [b_win])
+			_CallPhaseWnd(PHASE_WINDOW_GAME, "ActSash", [3, b_win])
 		3: # SASH_SUBHEADER_GC_REMOVED
-			_CallInstance("CPythonSash", "RemoveMaterial", [int(pkt["bPos"]), int(pkt["dwPrice"])])
-			_CallPhaseWnd(PHASE_WINDOW_GAME, "AlertSash", [int(pkt["bWindow"]) != 0])
-		4: # SASH_SUBHEADER_GC_REFINED
-			_CallInstance("CPythonSash", "Clear")
-			_CallPhaseWnd(PHASE_WINDOW_GAME, "AlertSash", [int(pkt["bWindow"]) != 0])
+			_CallInstance("CPythonSash", "RemoveMaterial", [dw_price, b_pos])
+			if b_pos == 0:
+				_CallInstance("CPythonSash", "RemoveMaterial", [dw_price, 1])
+			_CallPhaseWnd(PHASE_WINDOW_GAME, "ActSash", [4, b_win])
+		4: # SASH_SUBHEADER_CG_REFINED
+			if int(pkt["dwMaxAbs"]) == 0:
+				_CallInstance("CPythonSash", "RemoveMaterial", [dw_price, 1])
+			else:
+				_CallInstance("CPythonSash", "RemoveMaterial", [dw_price, 0])
+				_CallInstance("CPythonSash", "RemoveMaterial", [dw_price, 1])
+			_CallPhaseWnd(PHASE_WINDOW_GAME, "ActSash", [4, b_win])
 	return true
 
 
@@ -2821,7 +2839,7 @@ func CubeRenewalMakeItem(index_item: int, count_item: int, index_item_improve: i
 		return true
 	if not SendPacket("TPacketCGCubeRenewalSend", {
 		"header": Packet.HEADER_CG_CUBE_RENEWAL,
-		"subheader": 0,
+		"subheader": 4, # CUBE_RENEWAL_SUB_HEADER_MAKE_ITEM
 		"index_item": index_item,
 		"count_item": count_item,
 		"index_item_improve": index_item_improve,
@@ -2834,7 +2852,7 @@ func CubeRenewalMakeItem(index_item: int, count_item: int, index_item_improve: i
 func CubeRenewalClose() -> bool:
 	if not __CanActMainInstance():
 		return true
-	if not SendPacket("TPacketCGCubeRenewalSend", {"header": Packet.HEADER_CG_CUBE_RENEWAL, "subheader": 1}):
+	if not SendPacket("TPacketCGCubeRenewalSend", {"header": Packet.HEADER_CG_CUBE_RENEWAL, "subheader": 5}):
 		return false
 	return SendSequence()
 
@@ -2862,22 +2880,30 @@ func RecvChangeLookPacket() -> bool:
 	var pkt := RecvPacket("TPacketChangeLook")
 	if pkt.is_empty():
 		return false
+	var b_pos: int = int(pkt["bPos"])
 	match int(pkt["subheader"]):
 		0: # CL_SUBHEADER_OPEN
 			_CallInstance("CPythonChangeLook", "Clear")
+			_CallInstance("CPythonChangeLook", "SetCost", [int(pkt["dwCost"])])
 			_CallPhaseWnd(PHASE_WINDOW_GAME, "ActChangeLook", [1])
 		1: # CL_SUBHEADER_CLOSE
 			_CallInstance("CPythonChangeLook", "Clear")
-			_CallPhaseWnd(PHASE_WINDOW_GAME, "ActChangeLook", [0])
+			_CallPhaseWnd(PHASE_WINDOW_GAME, "ActChangeLook", [2])
 		2: # CL_SUBHEADER_ADD
-			_CallInstance("CPythonChangeLook", "AddMaterial", [int(pkt["bPos"]), pkt["tPos"]])
-			_CallPhaseWnd(PHASE_WINDOW_GAME, "AlertChangeLook")
+			var t_pos: Dictionary = pkt["tPos"] if pkt["tPos"] is Dictionary else {}
+			_CallInstance("CPythonChangeLook", "AddMaterial", [b_pos, int(t_pos.get("cell", 0))])
+			_CallPhaseWnd(PHASE_WINDOW_GAME, "ActChangeLook", [3])
+			if b_pos == 1:
+				_CallPhaseWnd(PHASE_WINDOW_GAME, "AlertChangeLook")
 		3: # CL_SUBHEADER_REMOVE
-			_CallInstance("CPythonChangeLook", "RemoveMaterial", [int(pkt["bPos"])])
-			_CallPhaseWnd(PHASE_WINDOW_GAME, "AlertChangeLook")
+			if b_pos == 1:
+				_CallInstance("CPythonChangeLook", "RemoveMaterial", [b_pos])
+			else:
+				_CallInstance("CPythonChangeLook", "RemoveAllMaterials")
+			_CallPhaseWnd(PHASE_WINDOW_GAME, "ActChangeLook", [4])
 		4: # CL_SUBHEADER_REFINE
-			_CallInstance("CPythonChangeLook", "Clear")
-			_CallPhaseWnd(PHASE_WINDOW_GAME, "AlertChangeLook")
+			_CallInstance("CPythonChangeLook", "RemoveAllMaterials")
+			_CallPhaseWnd(PHASE_WINDOW_GAME, "ActChangeLook", [4])
 	return true
 
 
@@ -2885,7 +2911,7 @@ func RecvChangeLookPacket() -> bool:
 func SendClClosePacket() -> bool:
 	if not __CanActMainInstance():
 		return true
-	if not SendPacket("TPacketChangeLook", {"header": Packet.HEADER_CG_CL, "subheader": 0}):
+	if not SendPacket("TPacketChangeLook", {"header": Packet.HEADER_CG_CL, "subheader": 1}):
 		return false
 	return SendSequence()
 
@@ -2894,7 +2920,7 @@ func SendClClosePacket() -> bool:
 func SendClAddPacket(tPos: Dictionary, bPos: int) -> bool:
 	if not __CanActMainInstance():
 		return true
-	if not SendPacket("TPacketChangeLook", {"header": Packet.HEADER_CG_CL, "subheader": 1, "bPos": bPos & 0xFF, "tPos": tPos}):
+	if not SendPacket("TPacketChangeLook", {"header": Packet.HEADER_CG_CL, "subheader": 2, "bPos": bPos & 0xFF, "tPos": tPos}):
 		return false
 	return SendSequence()
 
@@ -2903,7 +2929,7 @@ func SendClAddPacket(tPos: Dictionary, bPos: int) -> bool:
 func SendClRemovePacket(bPos: int) -> bool:
 	if not __CanActMainInstance():
 		return true
-	if not SendPacket("TPacketChangeLook", {"header": Packet.HEADER_CG_CL, "subheader": 2, "bPos": bPos & 0xFF}):
+	if not SendPacket("TPacketChangeLook", {"header": Packet.HEADER_CG_CL, "subheader": 3, "bPos": bPos & 0xFF}):
 		return false
 	return SendSequence()
 
@@ -2912,7 +2938,7 @@ func SendClRemovePacket(bPos: int) -> bool:
 func SendClRefinePacket() -> bool:
 	if not __CanActMainInstance():
 		return true
-	if not SendPacket("TPacketChangeLook", {"header": Packet.HEADER_CG_CL, "subheader": 3}):
+	if not SendPacket("TPacketChangeLook", {"header": Packet.HEADER_CG_CL, "subheader": 4}):
 		return false
 	return SendSequence()
 
@@ -2922,7 +2948,7 @@ func RecvOpenDragonSoulAttrChange() -> bool:
 	var pkt := RecvPacket("TPacketGCOpenDragonSoulChangeAttr")
 	if pkt.is_empty():
 		return false
-	_CallPhaseWnd(PHASE_WINDOW_GAME, "BINARY_OpenDragonSoulAttrChangeWindow")
+	_CallPhaseWnd(PHASE_WINDOW_GAME, "OpenDragonSoulAttrChange")
 	return true
 
 
@@ -2931,7 +2957,10 @@ func RecvDragonSoulChangeAttrResult() -> bool:
 	var pkt := RecvPacket("TPacketGCDragonSoulChangeAttrResult")
 	if pkt.is_empty():
 		return false
-	_CallPhaseWnd(PHASE_WINDOW_GAME, "BINARY_DragonSoulAttrChangeResult", [int(pkt["result"])])
+	if int(pkt["result"]) != 0:
+		_CallPhaseWnd(PHASE_WINDOW_GAME, "DS_PLUS_ChangeAttr_Success")
+	else:
+		_CallPhaseWnd(PHASE_WINDOW_GAME, "DS_PLUS_ChangeAttr_Fail")
 	return true
 
 
@@ -2949,19 +2978,42 @@ func RecvAuraPacket() -> bool:
 	match int(pkt["bSubHeader"]):
 		0: # AURA_SUBHEADER_GC_OPEN
 			if body.size() >= 1:
-				_CallPhaseWnd(PHASE_WINDOW_GAME, "OpenAuraWindow", [int(body[0])])
+				var wt := int(body[0])
+				_CallPhaseWnd(PHASE_WINDOW_GAME, "AuraWindowOpen", [wt])
+				_CallInstance("CPythonPlayer", "SetAuraRefineWindowOpen", [wt])
 		1: # AURA_SUBHEADER_GC_CLOSE
-			_CallPhaseWnd(PHASE_WINDOW_GAME, "CloseAuraWindow")
+			var wt := int(body[0]) if body.size() >= 1 else 3
+			_CallPhaseWnd(PHASE_WINDOW_GAME, "AuraWindowClose")
+			_CallInstance("CPythonPlayer", "DelAuraItemData", [0])
+			_CallInstance("CPythonPlayer", "DelAuraItemData", [1])
+			_CallInstance("CPythonPlayer", "DelAuraItemData", [2])
+			_CallInstance("CPythonPlayer", "SetAuraRefineWindowOpen", [wt])
 		2: # AURA_SUBHEADER_GC_SET_ITEM
-			_CallPhaseWnd(PHASE_WINDOW_GAME, "RefreshAuraWindow")
+			if body.size() >= Packet.SizeOf("TSubPacketGCAuraSetItem"):
+				var sub := Packet.Decode("TSubPacketGCAuraSetItem", body, 0)
+				var cell_d: Dictionary = sub["Cell"]
+				var aura_d: Dictionary = sub["AuraCell"]
+				var aura_slot := int(aura_d.get("cell", 0))
+				if int(cell_d.get("window_type", 0)) != 0 and int(cell_d.get("window_type", 0)) != GameType.EQUIPMENT:
+					_CallInstance("CPythonPlayer", "SetAuraActivatedItemSlot", [aura_slot, cell_d])
+				_CallInstance("CPythonPlayer", "SetAuraItemData", [aura_slot, sub["pItem"]])
 		3: # AURA_SUBHEADER_GC_CLEAR_SLOT
-			_CallPhaseWnd(PHASE_WINDOW_GAME, "RefreshAuraWindow")
+			if body.size() >= 1:
+				_CallInstance("CPythonPlayer", "DelAuraItemData", [int(body[0])])
 		4: # AURA_SUBHEADER_GC_CLEAR_ALL
-			_CallPhaseWnd(PHASE_WINDOW_GAME, "RefreshAuraWindow")
+			_CallInstance("CPythonPlayer", "DelAuraItemData", [0])
+			_CallInstance("CPythonPlayer", "DelAuraItemData", [1])
+			_CallInstance("CPythonPlayer", "DelAuraItemData", [2])
 		5: # AURA_SUBHEADER_GC_CLEAR_RIGHT
-			_CallPhaseWnd(PHASE_WINDOW_GAME, "RefreshAuraWindow")
+			_CallInstance("CPythonPlayer", "DelAuraItemData", [1])
 		6: # AURA_SUBHEADER_GC_REFINE_INFO
-			_CallPhaseWnd(PHASE_WINDOW_GAME, "RefreshAuraWindow")
+			var stride := Packet.SizeOf("TSubPacketGCAuraRefineInfo")
+			var off := 0
+			while off + stride <= body.size():
+				var sub := Packet.Decode("TSubPacketGCAuraRefineInfo", body, off)
+				_CallInstance("CPythonPlayer", "SetAuraRefineInfo", [int(sub["bAuraRefineInfoType"]), int(sub["bAuraRefineInfoLevel"]), int(sub["bAuraRefineInfoExpPercent"])])
+				off += stride
+	__RefreshInventoryWindow()
 	return true
 
 
@@ -3038,7 +3090,7 @@ func RecvRefineElementPacket() -> bool:
 	var pkt := RecvPacket("TPacketGCRefineElement")
 	if pkt.is_empty():
 		return false
-	_CallPhaseWnd(PHASE_WINDOW_GAME, "BINARY_RefineElement", [int(pkt["wSrcCell"]), int(pkt["wDstCell"]), int(pkt["bType"])])
+	_CallPhaseWnd(PHASE_WINDOW_GAME, "BINARY_RefineElementProcess", [int(pkt["bType"]), int(pkt["wSrcCell"]), int(pkt["wDstCell"])])
 	return true
 
 
@@ -3083,7 +3135,19 @@ func RecvDailyGift() -> bool:
 	var pkt := RecvPacket("TPacketGCDailyGift")
 	if pkt.is_empty():
 		return false
-	_CallPhaseWnd(PHASE_WINDOW_GAME, "BINARY_DailyGift", [pkt])
+	_CallPhaseWnd(PHASE_WINDOW_GAME, "BINARY_ClearDailyGift")
+	_CallPhaseWnd(PHASE_WINDOW_GAME, "BINARY_DailyGiftCash", [int(pkt["dwCash"])])
+	var vnums: Array = pkt["dwVnum"]
+	var counts: Array = pkt["dwCount"]
+	var times: Array = pkt["dwCollectTime"]
+	var costs: Array = pkt["wCost"]
+	var statuses: Array = pkt["bStatus"]
+	var week := int(pkt["bWeek"])
+	for b_day in 7:
+		_CallPhaseWnd(PHASE_WINDOW_GAME, "BINARY_RecieveDailyGift", [
+			b_day + 1, week, int(vnums[b_day]), int(counts[b_day]),
+			int(times[b_day]), int(costs[b_day]), int(statuses[b_day]),
+		])
 	return true
 
 
@@ -3098,7 +3162,7 @@ func SendBiologistOpenPacket() -> bool:
 func SendBiologistProvidesMaterialPacket(byIsElixirUse: int, byIsBookTimeUse: int) -> bool:
 	if not SendPacket("TPacketCGBiologist", {
 		"byHeader": Packet.HEADER_CG_BIOLOGIST,
-		"bySubHeader": 1,
+		"bySubHeader": 2, # BIOLOGIST_SUBHEADER_CG_PROVIDES
 		"byIsElixirUse": byIsElixirUse & 0xFF,
 		"byIsBookTimeUse": byIsBookTimeUse & 0xFF,
 	}):
@@ -3110,7 +3174,7 @@ func SendBiologistProvidesMaterialPacket(byIsElixirUse: int, byIsBookTimeUse: in
 func SendChosenAffectPacket(byChosenAffect: int) -> bool:
 	if not SendPacket("TPacketCGBiologist", {
 		"byHeader": Packet.HEADER_CG_BIOLOGIST,
-		"bySubHeader": 2,
+		"bySubHeader": 3, # BIOLOGIST_SUBHEADER_CG_SELECTIVE
 		"byChosenAffect": byChosenAffect & 0xFF,
 	}):
 		return false
@@ -3121,7 +3185,7 @@ func SendChosenAffectPacket(byChosenAffect: int) -> bool:
 func SendDecreaseTimePacket(byDecreaseTimeIndex: int) -> bool:
 	if not SendPacket("TPacketCGBiologist", {
 		"byHeader": Packet.HEADER_CG_BIOLOGIST,
-		"bySubHeader": 3,
+		"bySubHeader": 4, # BIOLOGIST_SUBHEADER_CG_TIME
 		"byDecreaseTimeIndex": byDecreaseTimeIndex & 0xFF,
 	}):
 		return false
@@ -3133,8 +3197,37 @@ func RecvBiologistPacket() -> bool:
 	var pkt := RecvPacket("TPacketGCBiologist")
 	if pkt.is_empty():
 		return false
-	_CallInstance("CPythonBiologist", "RecvBiologistPacket", [pkt])
-	_CallPhaseWnd(PHASE_WINDOW_GAME, "RefreshBiologistWindow")
+	var sub := int(pkt["bySubHeader"])
+	var vnums: Array = pkt["dwRewardBonusVnum"]
+	var vals: Array = pkt["dwRewardBonusValue"]
+	match sub:
+		0: # BIOLOGIST_SUBHEADER_GC_OPEN
+			_CallInstance("CPythonBiologist", "SetElements", [
+				Packet.CString(pkt["szTitle"]), int(pkt["dwLevelLimit"]), int(pkt["dwItemReq"]),
+				int(pkt["dwItemReqCount"]), int(pkt["dwItemIncreaseRate"]), int(pkt["dwItemForgetTime"]),
+			])
+			_CallInstance("CPythonBiologist", "SetRewardPoints", [
+				int(vnums[0]), int(vnums[1]), int(vnums[2]), int(vals[0]), int(vals[1]), int(vals[2]),
+			])
+			_CallInstance("CPythonBiologist", "SetTime", [int(pkt["iTime"])])
+			_CallPhaseWnd(PHASE_WINDOW_GAME, "BINARY_RecvBiologistOpenPacket")
+			_CallPhaseWnd(PHASE_WINDOW_GAME, "BINARY_RecvBiologistSelectivePacket", [1 if int(pkt["bIsSelective"]) != 0 else 0])
+		1: # BIOLOGIST_SUBHEADER_GC_CLOSE
+			_CallPhaseWnd(PHASE_WINDOW_GAME, "BINARY_RecvBiologistClosePacket")
+		2: # BIOLOGIST_SUBHEADER_GC_PROVIDES
+			_CallInstance("CPythonBiologist", "SetElements", [
+				Packet.CString(pkt["szTitle"]), int(pkt["dwLevelLimit"]), int(pkt["dwItemReq"]),
+				int(pkt["dwItemReqCount"]), int(pkt["dwItemIncreaseRate"]), int(pkt["dwItemForgetTime"]),
+			])
+			_CallInstance("CPythonBiologist", "SetRewardPoints", [
+				int(vnums[0]), int(vnums[1]), int(vnums[2]), int(vals[0]), int(vals[1]), int(vals[2]),
+			])
+			_CallInstance("CPythonBiologist", "SetTime", [int(pkt["iTime"])])
+			_CallPhaseWnd(PHASE_WINDOW_GAME, "BINARY_RecvBiologistRefreshPacket")
+			_CallPhaseWnd(PHASE_WINDOW_GAME, "BINARY_RecvBiologistSelectivePacket", [1 if int(pkt["bIsSelective"]) != 0 else 0])
+		4: # BIOLOGIST_SUBHEADER_GC_TIME
+			_CallInstance("CPythonBiologist", "SetTime", [int(pkt["iTime"])])
+			_CallPhaseWnd(PHASE_WINDOW_GAME, "BINARY_RecvBiologistRefreshPacket")
 	return true
 
 
@@ -3165,12 +3258,13 @@ func RecvPremiumPlayersPacket() -> bool:
 	if pkt.is_empty():
 		return false
 	match int(pkt["bySubHeader"]):
-		0:
-			_CallPhaseWnd(PHASE_WINDOW_GAME, "BINARY_PremiumPlayersOpen")
-		1:
-			_CallPhaseWnd(PHASE_WINDOW_GAME, "BINARY_PremiumPlayersList", [int(pkt["byPos"]), Packet.CString(pkt["szName"])])
-		2:
-			_CallPhaseWnd(PHASE_WINDOW_GAME, "BINARY_PremiumPlayersActivate")
+		0: # PREMIUM_PLAYERS_SUBHEADER_GC_OPEN
+			_CallPhaseWnd(PHASE_WINDOW_GAME, "BINARY_RecvPremiumPlayersOpenPacket")
+		1: # PREMIUM_PLAYERS_SUBHEADER_GC_LIST
+			_CallPhaseWnd(PHASE_WINDOW_GAME, "BINARY_RecvPremiumPlayersListPacket", [int(pkt["byPos"]), Packet.CString(pkt["szName"])])
+			_CallPhaseWnd(PHASE_WINDOW_GAME, "BINARY_RecvPremiumPlayersListOpenPacket")
+		2: # PREMIUM_PLAYERS_SUBHEADER_GC_ACTIVATE
+			_CallPhaseWnd(PHASE_WINDOW_GAME, "BINARY_RecvPremiumPlayersActivatePacket")
 	return true
 
 
@@ -3242,7 +3336,7 @@ func RecvWhisperDetails() -> bool:
 	var pkt := RecvPacket("TPacketGCWhisperDetails")
 	if pkt.is_empty():
 		return false
-	_CallPhaseWnd(PHASE_WINDOW_GAME, "BINARY_OnRecvWhisperDetails", [Packet.CString(pkt["name"]), int(pkt["bLanguage"])])
+	_CallPhaseWnd(PHASE_WINDOW_GAME, "BINARY_RecieveWhisperDetails", [Packet.CString(pkt["name"]), int(pkt["bLanguage"])])
 	return true
 
 
@@ -3257,7 +3351,21 @@ func RecvBattlePass() -> bool:
 	var body := RecvBytes(rem) if rem > 0 else PackedByteArray()
 	if body.size() < rem:
 		return false
-	_CallInstance("CPythonBattlePass", "RecvBattlePass", [int(pkt["bSubHeader"]), body])
+	var sub := int(pkt["bSubHeader"])
+	if sub == 0 or sub == 1:
+		_CallInstance("CPythonBattlePass", "ClearPlayerBattlePass")
+		var off := 0
+		while off + 11 <= body.size():
+			_CallInstance("CPythonBattlePass", "UpdateBattlePass", [{
+				"missionID": body.decode_u16(off),
+				"progress": body.decode_u32(off + 2),
+				"type": int(body[off + 6]),
+				"endTime": body.decode_u32(off + 7),
+			}])
+			off += 11
+		_CallInstance("CPythonBattlePass", "SetPoints", [int(pkt["points"])])
+		_CallInstance("CPythonBattlePass", "SetPremium", [int(pkt["isPremium"]) != 0])
+		_CallPhaseWnd(PHASE_WINDOW_GAME, "BINARY_BattlePassInit" if sub == 0 else "BINARY_BattlePassUpdate")
 	return true
 
 
@@ -3650,7 +3758,7 @@ func RecvEventKWScore() -> bool:
 	if pkt.is_empty():
 		return false
 	var scores: Array = pkt["wKingdomScores"]
-	_CallPhaseWnd(PHASE_WINDOW_GAME, "BINARY_EventKWScore", [int(scores[0]), int(scores[1]), int(scores[2])])
+	_CallPhaseWnd(PHASE_WINDOW_GAME, "BINARY_KingdomWarScore", [int(scores[0]), int(scores[1]), int(scores[2])])
 	return true
 
 
@@ -3684,7 +3792,38 @@ func RecvWorldBoss() -> bool:
 	var body := RecvBytes(rem) if rem > 0 else PackedByteArray()
 	if body.size() < rem:
 		return false
-	_CallPhaseWnd(PHASE_WINDOW_GAME, "BINARY_WorldBoss", [int(pkt["bSubHeader"]), body])
+	var sub := int(pkt["bSubHeader"])
+	match sub:
+		0: # WORLD_BOSS_SUBHEADER_GC_INFO
+			var stride := Packet.SizeOf("TPacketGCWorldBossProcess")
+			var off := 0
+			while off + stride <= body.size():
+				var p := Packet.Decode("TPacketGCWorldBossProcess", body, off)
+				_CallPhaseWnd(PHASE_WINDOW_GAME, "WorldBossProcess", [sub, [
+					int(p["bState"]), int(p["dwRunTimeLeft"]), int(p["dwCooldownTimeLeft"]),
+					int(p["dwTotalDamage"]), int(p["dwMinDamage"]),
+				]])
+				off += stride
+		1: # WORLD_BOSS_SUBHEADER_GC_DAMAGE
+			var off := 0
+			while off + 4 <= body.size():
+				_CallPhaseWnd(PHASE_WINDOW_GAME, "WorldBossProcess", [sub, body.decode_u32(off)])
+				off += 4
+		2: # WORLD_BOSS_SUBHEADER_GC_RANKING
+			_CallInstance("CPythonPlayer", "ClearWorldBossRanking")
+			var stride := Packet.SizeOf("TPacketWorldBossRanking")
+			var off := 0
+			while off + stride <= body.size():
+				var r := Packet.Decode("TPacketWorldBossRanking", body, off)
+				_CallInstance("CPythonPlayer", "AddWorldBossRanking", [{
+					"szPlayerName": Packet.CString(r["szPlayerName"]),
+					"szGuildName": Packet.CString(r["szGuildName"]),
+					"bEmpire": int(r["bEmpire"]),
+					"dwRecord": int(r["dwRecord"]),
+				}])
+				off += stride
+			_CallPhaseWnd(PHASE_WINDOW_GAME, "WorldBossProcess", [sub])
+	m_bWorldBossRequestInfo = false
 	return true
 
 

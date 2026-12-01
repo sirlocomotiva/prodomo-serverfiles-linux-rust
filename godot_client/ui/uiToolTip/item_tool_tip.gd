@@ -284,6 +284,24 @@ func SetPrivateShopSearchItem(slotIndex: int):
 		attrSlot.append(privateShop.GetSearchItemAttribute(slotIndex, i))
 	self.AddItemData(itemVnum, metinSlot, attrSlot)
 	self.ShowToolTip()
+
+# uitooltip.py:1121 ItemToolTip.SetAuraWindowItem
+func SetAuraWindowItem(slotIndex: int):
+	var itemVnum: int = int(player.GetAuraItemID(slotIndex))
+	if 0 == itemVnum:
+		return
+	self.ClearToolTip()
+	if shop.IsOpen() and not shop.IsPrivateShop():
+		item.SelectItem(itemVnum)
+		self.AppendSellingPrice(int(item.GetISellItemPrice()))
+	var metinSlot: Array = []
+	for i in range(int(player.METIN_SOCKET_MAX_NUM)):
+		metinSlot.append(player.GetAuraItemMetinSocket(slotIndex, i))
+	var attrSlot: Array = []
+	for i in range(int(player.ATTRIBUTE_SLOT_MAX_NUM)):
+		attrSlot.append(player.GetAuraItemAttribute(slotIndex, i))
+	self.AddItemData(itemVnum, metinSlot, attrSlot)
+	self.ShowToolTip()
 # uitooltip.py:1891 ItemToolTip.SetSafeBoxItem
 func SetSafeBoxItem(slotIndex: int):
 	var itemVnum: int = int(safebox.GetItemID(slotIndex))

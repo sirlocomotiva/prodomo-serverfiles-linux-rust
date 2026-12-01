@@ -392,6 +392,10 @@ pub struct PrivateShopBuilt {
     pub wares: Vec<db::private_shop::ShopItemRow>,
     /// The owner's `LOAD` record.
     pub load: Vec<u8>,
+    /// The owner's per-ware `SET_ITEM` records, in ware order: legacy sends one
+    /// per ware from the build (`G/char.cpp:12242-12259`), and without them the
+    /// owner's client never populates its shop items.
+    pub set_items: Vec<Vec<u8>>,
     /// The stand's `ADD_ENTITY`, for the viewers around it.
     pub entity: Vec<u8>,
 }
@@ -898,9 +902,30 @@ impl GameState {
         true
     }
 
+    /// One ware's `TPrivateShopItemData` row, as the checkin and the build both pack
+    /// it (`G/char.cpp:12251-12252`).
+    fn private_ware_row(
+        pos: u16,
+        item: &world::item::Item,
+        gold: i64,
+        cheque: u32,
+        now: i64,
+    ) -> GcPrivateShopItemData {
+        GcPrivateShopItemData {
+            vnum: item.vnum,
+            gold,
+            cheque,
+            checkin: i32::try_from(now).unwrap_or(0),
+            count: u32::from(item.count),
+            pos,
+            sockets: item.sockets,
+            attrs: item.attributes.map(|attr| (attr.b_type, attr.s_value)),
+        }
+    }
+
     /// Stand the shop: the wares leave the owner's window, the shop stands in
-    /// the world, the build stamps its Pulse, and the `LOAD` and `ADD_ENTITY`
-    /// records pack for the store to order after its rows.
+    /// the world, the build stamps its Pulse, and the `LOAD`, the per-ware
+    /// `SET_ITEM`s and the `ADD_ENTITY` pack for the store to order after its rows.
     fn private_stand(
         &mut self,
         vid: Vid,
@@ -972,6 +997,16 @@ impl GameState {
             page_count: stood.page_count,
         }
         .encode();
+        let set_items: Vec<Vec<u8>> = wares
+            .iter()
+            .map(|(slot, item, gold, cheque)| {
+                GcPrivateShopSetItem {
+                    subheader: SUBHEADER_GC_PRIVATE_SHOP_SET_ITEM,
+                    item: Self::private_ware_row(*slot, item, *gold, *cheque, now),
+                }
+                .encode()
+            })
+            .collect();
         let entity = GcPrivateShopAddEntity {
             x: spot.0,
             y: spot.1,
@@ -987,6 +1022,7 @@ impl GameState {
             shop,
             wares: stored,
             load,
+            set_items,
             entity,
         }
     }
@@ -2992,16 +3028,7 @@ impl GameState {
             let _taken = character.items_mut().release(item.id);
         }
         self.private_state_at.insert(vid, self.last_pulse);
-        let row = GcPrivateShopItemData {
-            vnum: item.vnum,
-            gold,
-            cheque,
-            checkin: i32::try_from(now).unwrap_or(0),
-            count: u32::from(item.count),
-            pos,
-            sockets: item.sockets,
-            attrs: item.attributes.map(|attr| (attr.b_type, attr.s_value)),
-        };
+        let row = Self::private_ware_row(pos, &item, gold, cheque, now);
         let set = GcPrivateShopSetItem {
             subheader: SUBHEADER_GC_PRIVATE_SHOP_SET_ITEM,
             item: row,
@@ -4033,6 +4060,11 @@ mod tests {
             protocol::gc_private_shop::SUBHEADER_GC_PRIVATE_SHOP_ADD_ENTITY
         );
         assert_eq!(&built.entity[24..27], b"P11", "the owner's name");
+        assert_eq!(built.set_items.len(), 1, "one SET_ITEM per ware");
+        assert_eq!(
+            built.set_items[0][3],
+            protocol::gc_private_shop::SUBHEADER_GC_PRIVATE_SHOP_SET_ITEM
+        );
         assert_eq!(
             built.shop.premium_time, 0,
             "no premium bought: the row reads 0"

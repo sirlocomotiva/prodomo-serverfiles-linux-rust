@@ -542,10 +542,18 @@ static func GetImageInfo(szFileName: String) -> Array:
 		var tree := Engine.get_main_loop() as SceneTree
 		var vfs: Object = tree.root.get_node_or_null("VFS") if tree != null and tree.root != null else null
 		if vfs != null and vfs.call("file_exists", szFileName):
-			var loaded: Variant = vfs.call("load_image", szFileName)
-			if loaded is Image:
-				img = loaded as Image
-	if img == null:
+			var raw: PackedByteArray = vfs.call("read_bytes", szFileName)
+			if raw.size() >= 4:
+				var ext := szFileName.get_extension().to_lower()
+				if raw[0] == 0x89 and raw[1] == 0x50 and raw[2] == 0x4E and raw[3] == 0x47:
+					ext = "png"
+				elif raw[0] == 0xFF and raw[1] == 0xD8:
+					ext = "jpg"
+				var decoded: Dictionary = vfs.call("decode_image_rgba", raw, ext, false)
+				var dw := int(decoded.get("width", 0))
+				var dh := int(decoded.get("height", 0))
+				if dw > 0 and dh > 0:
+					return [1, dw, dh]
 		return [0, 0, 0]
 	return [1, img.get_width(), img.get_height()]
 

@@ -396,6 +396,11 @@ func __ClearResultItemSlot() -> void:
 
 # uidragonsoul.py:1915 DragonSoulChangeAttrWindow.ChangeAttr_Success
 func ChangeAttr_Success() -> void:
+	if not self.changeattrItemInfo.has(0):
+		self.__Initialize()
+		self.Refresh()
+		self.AutoSetFlameItem()
+		return
 	var info = self.changeattrItemInfo[0]
 	var itemCount = player.GetItemCount(info[0], info[1])
 	self.__Initialize()

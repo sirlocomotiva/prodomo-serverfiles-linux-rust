@@ -6,20 +6,20 @@ This page records where the Rewrite stands, what is left, and what is next. Rule
 next steps, and the Divergence and Defect registers here, and writes its story in the ledger. What
 this page said section by section until ledger 678 is in `docs/STATUS_HISTORY.md`.
 
-Last reviewed: 2026-11-15, the direction review (ledger 679); numbers updated at ledger 753.
+Last reviewed: 2026-11-15, the direction review (ledger 679); numbers updated at ledger 754.
 
 ## Where the Rewrite stands
 
 Steps 1 to 4 are done (Packages A–D complete). Step 5 (Package E: the owner's play test with the
 Reference client) is ready to begin (`docs/PLAYTEST.md`).
 
-| measure | value at ledger 753 |
+| measure | value at ledger 754 |
 |---|---|
 | Parity inventory | 2,332 rows: 1,812 `ported`, 0 `partial`, 520 `unused`, 0 `missing`; **Package B complete — all 12 inventory files closed** |
-| Scenarios | 612 tests in `crates/prodomo/tests/parity.rs`, each against the real binary and a scratch store |
-| Tests | 5,817 pass in 46 targets; the scenarios run only with `DATABASE_URL` (ledger 753 has the receipt) |
-| Client Parity | 2,436 rows: 760 `ported`, 1,532 `partial`, 144 `unused`, 0 `missing`; 33 Godot test suites (`godot_client/tests/test_*.gd`) |
-| Client records | client to game: 91 of 92 registered headers; game to client: 126 of 134 (`crates/protocol/src/*_inventory.rs`) |
+| Scenarios | 615 tests in `crates/prodomo/tests/parity.rs`, each against the real binary and a scratch store |
+| Tests | 5,822 pass in 46 targets; the scenarios run only with `DATABASE_URL` (ledger 754 has the receipt) |
+| Client Parity | 2,436 rows: 2,282 `ported`, 0 `partial`, 154 `unused`, 0 `missing`; 41 Godot test suites (`godot_client/tests/test_*.gd`); **Client Parity closed** |
+| Client records | client to game: 92 of 93 registered headers; game to client: 126 of 134 (`crates/protocol/src/*_inventory.rs`) |
 | Store | PostgreSQL 18, 48 migrations |
 | Size | about 483,000 lines of Rust, tests included |
 | Idle cost | release build, Channel 1 and the Shared Channel, 65,604 NPCs and monsters, no player: 0.05 ms of each 40 ms Pulse, 595 MB |
@@ -280,9 +280,9 @@ plays through the client, against the real `prodomo` binary where it needs one.
    Boss, Cards, Dungeon Info), and 2-client `test_live_g5_2p_social_commerce.gd` (Families A/B:
    NPC Shop buy/sell, Safebox, Mall, 2-player Exchange, 2-player Private Shop build/browse/buy/
    withdraw, 2-player Whisper, Party invite/accept/disband, Messenger add/accept, Guild create/
-   invite/join, 2-player PvP Duel). `ui-modules.md` stands at 159 `ported`, 225 `partial`, 45
-   `unused`, 0 `missing`; dead rows across `net-recv.md`, `net-send.md`, `ui-modules.md`, and
-   `modules.md` were audited with positive/negative controls against frozen `client/` and `server/`.
+   invite/join, 2-player PvP Duel). *Closed at ledger 754*: `ui-modules.md` 379 `ported`, 50
+   `unused`, `net-recv.md` 135 `ported`, 33 `unused`, `net-send.md` 141 `ported`, 6 `unused`,
+   `modules.md` 1,436 `ported`, 60 `unused`, all at 0 `partial` / 0 `missing`; Client Parity closed.
 6. **G6. Engine audit & cutover**: motion and combo timing, effects, sound scripts, terrain, water,
    trees, camera, keyboard and mouse bindings. *Exit:* `engine.md` closed.
    *Closed at ledger 753* (`engine.md`: **48 `ported`, 0 `partial`, 2 `unused`, 0 `missing`**):
@@ -602,6 +602,9 @@ owner should know about (178.5):
 | `guild_war_bet.lua:39` formats `_80_say` with `(name1, name2, g[s][4])` so guild-war bets complete (ADR-0004, ledger 740). | Legacy passes one concatenated string for three format verbs (`%s`, `%s`, `%d`) and raises a Lua error on every bet. |
 | `CalcAttackRating` computes victim evasion from the victim's own level (B5, ledger 740). | `int victim_lv = pkAttacker->GetLevel();` (`G/battle.cpp:282`) uses the attacker's level for victim evasion. |
 | A quest step's queued world moves (`WorldMoves` and `QuietOwned`: broadcasts, warps, drops, village/empire/conqueror re-shows, dungeon jumps/exits, and window opens) flush through the outbox and order queue after the descriptor writes the step's committed `GC_SCRIPT`, item, and point records (ledger 741; `the_exchange_scroll_moves_alpha_to_the_yellow_empire`, alongside V22 and ledger 413). | Legacy runs the quest callback directly on the character and writes each call's packets inline before the step finishes (`G/questlua_*.cpp`, `G/char_change_empire.cpp:119-123`). ADR-0003 commits a step's item and gold Transfers before the descriptor sends the step's records, so world-side side effects flush after the step completes. |
+| The shop-search buy frames the 270 bytes the client sends and ignores the five trailing tables (ledger 754). | The server struct holds ten tables and consumes 180 (`packet.h:1316-1319`, `G/input_main.cpp:5181`); the 90 trailing client bytes parse as subsequent input, which the zero skip swallows only while they are zero (`input.cpp:78-79`). |
+| The sash `ADDED` record names the landed slot, so a sash can be refined from the window (ledger 754). | Legacy's custom-inventory arm writes `CUSTOM_INVENTORY_SLOT_END` (1370) into the `BYTE`, so the client hears 90 (`G/char.cpp:10200-10204`); its own `AddMaterial` ignores any `bPos >= SASH_WINDOW_MAX_MATERIALS`, the refine button's `GetAttachedItem(1)` guard never passes, and no result or `AlertSash` fires. |
+| A language change from the Reference client lands (ledger 754). | The client sends byte 245 but the server listens on 238 (`G/packet.h:90`), so the change never reaches `CInputMain::ChangeLanguage`; the Rewrite accepts both bytes. |
 
 ## Legacy defects not to reproduce
 
@@ -1300,6 +1303,12 @@ ledger section that ported it holds the test.
   - `CInstanceBase::CheckAdvancing` (`InstanceBaseBattle.cpp:563`) divides by `float(iStep)` when `iStep == 0`; guarded to return cleanly without division by zero.
   - `CPythonNetworkStream::ServerCommand` (`PythonNetworkStreamCommand.cpp`) indexes `SungMaAttr` tokens past the vector length without bounds checks (`< 5`); guarded cleanly.
   - `ScrollBarSpecial.OnScrollMove` (`uireward.py:718`) passes an argument to `ListBoxEx.__OnScroll(self)` (`ui.py:751`), which accepts none; guarded to dispatch both 0-arg and 1-arg callbacks cleanly.
+- **Shop-search buy width (ledger 754):**
+  - The client sends fifteen 18-byte tables (`client/.../Packet.h:3653-3656`) but the server struct holds ten (`packet.h:1316-1319`), so 90 client bytes fall through to the record parser; legacy survives only because its zero skip swallows the honest client's zero padding (`input.cpp:78-79`). The Rewrite frames all 270, settles the first ten as legacy does, and ignores the last five.
+- **Sash ADDED slot (ledger 754):**
+  - `AddSashMaterial`'s custom-inventory arm writes `CUSTOM_INVENTORY_SLOT_END` (1370) into `sPacket.bPos` (`G/char.cpp:10200-10204`), so the client hears 90; only the non-custom arm sends the slot. The client's `AddMaterial` ignores it, the refine guard never passes, and the window's Refine button does nothing. The Rewrite sends the landed slot.
+- **Language-change byte (ledger 754):**
+  - The Reference client sends `HEADER_CG_CHANGE_LANGUAGE` 245 (`client/.../Packet.h:91`) but the legacy server listens on 238 (`G/packet.h:90`, dispatched at `G/input_main.cpp:3932-3934`); no `CG` 245 exists server-side, so a Reference language change never reaches `ChangeLanguage`. The Rewrite accepts both bytes; the Godot client sends the Reference's 245.
 
 ## Environment
 

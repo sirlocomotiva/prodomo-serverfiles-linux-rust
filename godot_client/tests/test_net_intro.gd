@@ -92,6 +92,9 @@ class WindowDouble:
 	func RefreshStatus() -> void:
 		_record("RefreshStatus", [])
 
+	func OnPickMoney(amount: int) -> void:
+		_record("OnPickMoney", [amount])
+
 	func Has(name: String) -> bool:
 		for c: Array in calls:
 			if c[0] == name:
@@ -104,6 +107,27 @@ class WindowDouble:
 				return calls[i][1]
 		return []
 
+
+class _MainActorDouble:
+	extends RefCounted
+	var _vid := 0
+
+	func _init(vid: int) -> void:
+		_vid = vid
+
+	func GetVirtualID() -> int:
+		return _vid
+
+
+class _CharMgrDouble:
+	extends RefCounted
+	var _main: _MainActorDouble = null
+
+	func _init(vid: int) -> void:
+		_main = _MainActorDouble.new(vid)
+
+	func GetMainInstancePtr() -> Object:
+		return _main
 
 func _init() -> void:
 	call_deferred("_run")
@@ -466,15 +490,30 @@ func _test_handlers(quit_codes: Array) -> void:
 	s.SelectPhase()
 	_check(net.GetEmpireID() == int(_golden_fields("TPacketGCEmpire")["bEmpire"]), "EMPIRE sets the empire")
 
-	# Select swallows GOLD_CHANGE and POINT_CHANGE, then reads the next record.
-	var gc := PackedByteArray()
-	gc.resize(Packet.SizeOf("TPacketGCGoldChange"))
-	gc[0] = Packet.HEADER_GC_CHARACTER_GOLD_CHANGE
+	# Select swallows GOLD_CHANGE and POINT_CHANGE inline, then reads the next record.
+	var gc := Packet.Encode("TPacketGCGoldChange", {
+		"header": Packet.HEADER_GC_CHARACTER_GOLD_CHANGE,
+		"dwVID": 42, "amount": 500, "value": 1500,
+	})
 	_feed(s, gc)
 	_feed(s, _golden_bytes("TPacketGCEmpire"))
 	s.SelectPhase()
-	_check(s.GetRecvBufferSize() == 2, "SELECT swallows GOLD_CHANGE whole")
-	s.ClearRecvBuffer()
+	_check(s.GetRecvBufferSize() == 2 and quit_codes.is_empty() and not game.Has("RefreshStatus"),
+		"SELECT swallows GOLD_CHANGE whole without mutating game window")
+	s.SelectPhase()
+	_check(s.GetRecvBufferSize() == 0, "SELECT reads trailing EMPIRE after GOLD_CHANGE")
+
+	var pc := Packet.Encode("TPacketGCPointChange", {
+		"header": Packet.HEADER_GC_PLAYER_POINT_CHANGE,
+		"dwVID": 42, "Type": 1, "amount": 5, "value": 10,
+	})
+	_feed(s, pc)
+	_feed(s, _golden_bytes("TPacketGCEmpire"))
+	s.SelectPhase()
+	_check(s.GetRecvBufferSize() == 2 and quit_codes.is_empty() and not game.Has("RefreshStatus"),
+		"SELECT swallows POINT_CHANGE whole without mutating game window")
+	s.SelectPhase()
+	_check(s.GetRecvBufferSize() == 0, "SELECT reads trailing EMPIRE after POINT_CHANGE")
 
 	# Phase to Loading, then the main character with BGM and volume.
 	_feed(s, PackedByteArray([Packet.HEADER_GC_PHASE, Packet.PHASE_LOADING]))
@@ -513,6 +552,55 @@ func _test_handlers(quit_codes: Array) -> void:
 		and net.GetAccountCharacterSlotDataInteger(0, CPythonNetworkStream.ACCOUNT_CHARACTER_SLOT_LEVEL) == (int(pts[1]) & 0xFF),
 		"POINTS updates the selected slot's level and refreshes the status")
 
+
+	# LoadingPhase dispatches CHARACTER_GOLD_CHANGE -> RecvGoldChange.
+	var prev_char_mgr: Variant = CPythonNetworkStream.s_kInstanceDoubles.get("CPythonCharacterManager", null)
+	CPythonNetworkStream.s_kInstanceDoubles["CPythonCharacterManager"] = _CharMgrDouble.new(9001)
+	CPythonPlayer.Instance().SetGold(0)
+	game.calls.clear()
+	var load_gc := Packet.Encode("TPacketGCGoldChange", {
+		"header": Packet.HEADER_GC_CHARACTER_GOLD_CHANGE,
+		"dwVID": 9001, "amount": 250, "value": 123456,
+	})
+	_feed(s, load_gc)
+	s.LoadingPhase()
+	_check(s.GetRecvBufferSize() == 0 and quit_codes.is_empty()
+		and CPythonPlayer.Instance().GetGold() == 123456
+		and game.Last("OnPickMoney") == [250] and game.Has("RefreshStatus"),
+		"LOADING dispatches CHARACTER_GOLD_CHANGE to RecvGoldChange (gold=123456, OnPickMoney=250)")
+	if prev_char_mgr == null:
+		CPythonNetworkStream.s_kInstanceDoubles.erase("CPythonCharacterManager")
+	else:
+		CPythonNetworkStream.s_kInstanceDoubles["CPythonCharacterManager"] = prev_char_mgr
+	CPythonPlayer.Instance().SetGold(0)
+
+	# LoadingPhase dispatches ITEM_SET -> RecvItemSetPacket.
+	var item_cell := {"window_type": 1, "cell": 7}
+	var attrs: Array = []
+	for _ai in 7:
+		attrs.append({"bType": 0, "sValue": 0})
+	var load_item := Packet.Encode("TPacketGCItemSet", {
+		"header": Packet.HEADER_GC_ITEM_SET,
+		"Cell": item_cell,
+		"vnum": 27001,
+		"count": 12,
+		"dwRefineElement": 3,
+		"transmutation": 4001,
+		"alSockets": [10, 20, 30, 0, 0, 0],
+		"aAttr": attrs,
+	})
+	s.m_isRefreshInventoryWnd = false
+	_feed(s, load_item)
+	s.LoadingPhase()
+	_check(s.GetRecvBufferSize() == 0 and quit_codes.is_empty()
+		and s.m_isRefreshInventoryWnd
+		and CPythonPlayer.Instance().GetItemIndex(item_cell) == 27001
+		and CPythonPlayer.Instance().GetItemCount(item_cell) == 12
+		and CPythonPlayer.Instance().GetItemMetinSocket(item_cell, 1) == 20
+		and CPythonPlayer.Instance().GetItemTransmutation(item_cell) == 4001,
+		"LOADING dispatches ITEM_SET to RecvItemSetPacket (vnum=27001 count=12 socket1=20 trans=4001)")
+	CPythonPlayer.Instance().SetItemData(item_cell, {"vnum": 0})
+	s.m_isRefreshInventoryWnd = false
 	# StartGame calls the handler's SetGamePhase on the next OnProcess.
 	net.StartGame()
 	_check(net.GameAlreadyLoaded() == 1, "StartGame sets the loading state")

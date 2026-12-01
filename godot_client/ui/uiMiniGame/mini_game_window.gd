@@ -181,7 +181,9 @@ func OnUpdate():
 
 			self.miniGameDialog.AppendButton("World Boss", Callable(self, "PressWorldBossInfo"))
 
-		self.miniGameDialog.RefreshDialog()
+			# uiminigame.py:272 refreshes outside the dialog guard; with no dialog that
+			# raises every frame, so refresh inside it (a missing dialog skips one refresh).
+			self.miniGameDialog.RefreshDialog()
 		constInfo.UPDATE_BTN = 0
 
 

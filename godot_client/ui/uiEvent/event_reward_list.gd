@@ -21,10 +21,8 @@ func _init(OverviewWindow):
 
 
 # uievent.py:59 EventRewardList.__del__
-func _notification(what: int) -> void:
-	if what == NOTIFICATION_PREDELETE:
-		self.tooltipItem = null
-		self.eventType = 0
+func _notification(_what: int) -> void:
+	pass
 
 
 # uievent.py:64 EventRewardList.__LoadScript

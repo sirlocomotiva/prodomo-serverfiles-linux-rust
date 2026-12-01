@@ -365,10 +365,13 @@ func NotifyDestroyWindow(pWindow: CWindow) -> void:
 # PythonWindowManager.cpp:433 CWindowManager::DestroyWindow. The window is released at the next
 # Update (__ClearReserveDeleteWindowList), not at once.
 func DestroyWindow(pWin: CWindow) -> void:
+	if pWin == null or not is_instance_valid(pWin) or not pWin.has_method("HasParent"):
+		return
 	NotifyDestroyWindow(pWin)
 	if pWin.HasParent():
 		var pParentWin: CWindow = pWin.GetParent()
-		pParentWin.DeleteChild(pWin)
+		if pParentWin != null and is_instance_valid(pParentWin) and pParentWin.has_method("DeleteChild"):
+			pParentWin.DeleteChild(pWin)
 	pWin.Clear()
 	m_ReserveDeleteWindowList.push_back(pWin)
 

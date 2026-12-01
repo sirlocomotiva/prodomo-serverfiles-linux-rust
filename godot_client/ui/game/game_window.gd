@@ -909,7 +909,11 @@ func RefreshEquipment():
 func RefreshInventory():
 	if self.interface:
 		self.interface.RefreshInventory()
-	if app.__NEW_SET_BONUS__:
+	# Reference game.py:926-927 calls unconditionally. A live select-to-reenter run reaches
+	# here with the Close-nulled shower (Close nulls it while PHASE_WINDOW_GAME still
+	# references the window); the exact caller chain is unconfirmed (single-frame trace).
+	# Guard like self.interface above; behavior with a live shower is unchanged.
+	if app.__NEW_SET_BONUS__ and self.affectShower:
 		self.affectShower.CheckSetBonus()
 
 
@@ -1874,6 +1878,8 @@ func OnPressEscapeKey():
 
 # game.py:1781 GameWindow.OnIMEReturn
 func OnIMEReturn():
+	if self.interface == null:
+		return true
 	if app.IsPressed(app.DIK_LSHIFT):
 		self.interface.OpenWhisperDialogWithoutTarget()
 	else:

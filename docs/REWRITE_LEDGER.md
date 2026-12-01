@@ -59619,3 +59619,109 @@ Rust gates (`tools/gates.sh` inside `rust:1.100.0-bookworm`, `cargo 1.100.0` / `
 
 Parity: unchanged at 2,332 server rows (1,812 `ported`, 520 `unused`); 612 scenarios. Client
 Parity: 2,436 rows, 760 `ported`, 1,532 `partial`, 144 `unused`, 0 `missing`.
+
+## 754. Client Parity closed (2,282 `ported`, 0 `partial`, 154 `unused`, 0 `missing`): live two-client Proof-of-Play, wire-byte audit, CG 245 alias, and the S6 saga (2026-12-01)
+
+Closed the Client Parity inventory (`docs/parity/client/`, all 2,436 rows at 0 `partial` / 0
+`missing`), proved the last mile live against the real Rust `prodomo` binary with single- and
+two-client headless Godot suites, wire-audited every network row against the server inventories,
+fixed the Reference-vs-Rewrite skews the live runs surfaced (CG 245 alias, shop `SET_ITEM`s, sash
+slot, shop-search width), filed two deferred Rewrite bugs found live (post-warp HP transient,
+client equip-window desync), and ran the full Godot, live E2E, and Rust gates plus the macOS
+`.app` bundle.
+
+- **Client Parity closed (2,282 `ported`, 0 `partial`, 154 `unused`, 0 `missing`):**
+  - `net-recv.md`: 135 `ported`, 33 `unused` (was 72 `partial`); `net-send.md`: 141 `ported`, 6
+    `unused` (was 94 `partial`); `ui-modules.md`: 379 `ported`, 50 `unused` (was 225 `partial`);
+    `modules.md`: 1,436 `ported`, 60 `unused` (was 1,019 `partial`); `engine.md` and `uiscript.md`
+    unchanged. Every `ported` row names its live scenario.
+  - Wire-byte audit of all 72 `net-recv.md` + 94 `net-send.md` rows against
+    `gc_inventory.rs`, `cg_inventory.rs`, and the server parity scenarios.
+  - New suites: `test_live_net_combat_social_guild.gd`, `test_live_net_phases_and_intro.gd`,
+    `test_live_net_prodomo_systems.gd` (live 1P/2P), `test_modules_gameplay_systems_parity.gd`,
+    `test_modules_ui_gfx_app_parity.gd`, `test_modules_world_actors_data_parity.gd`,
+    `test_ui_core_widgets_parity.gd`, `test_ui_system_windows_parity.gd` (41 suites total, was 33).
+  - `docs/parity/client/map_live_a.txt`, `map_live_b.txt`, `map_live_c.txt`: the live-run
+    row maps (B-3 landed: prescribed suite rewrite, 2P green both roles, owed gate reruns).
+- **The S6 two-client saga (v1-v21, `test_live_net_prodomo_systems.gd`):** the S6 proof (peer
+  duel-kills the host's 103 body, the kingdom-kill guard emits `GC_EVENT_KW_SCORE` 157) needed 21
+  live iterations; each loss was read against the frozen sources before the next run. v1-v4:
+  harness (sync-file races, roles, passphrase login, `no_wander`). v5-v8: the kingdom-kill guard
+  arms (`kingdom_kill` same-empire rule, empire cards after reconnect, Poison-vs-physical routing).
+  v9-v10: the post-warp HP transient (filed, see below). v11-v15: the duel-damage path (`/pvp`
+  handshake, `AGREED_PVP` exemption, HP-barrier sampling). v16: 2P roles split, green both roles.
+  v17-v18: the equip path (`EQUIPMENT[4]` desync filed, see below). v19-v20: the same-empire quiet
+  rule + empire-card resync, traced with TEMP-TRACE lines removed before commit. v21: green both
+  roles (`RESULT: 0 failed / 0 failed`, 156s), no trace in the tree.
+- **Rust fixes surfaced by live play:**
+  - CG 245 alias: the Reference sends `HEADER_CG_CHANGE_LANGUAGE` as 245
+    (`client/.../Packet.h:91`) while the legacy server listens on 238 (`G/packet.h:90`); the
+    Rewrite accepts both (`decode_frame_either`, `MainRecord::Language` arm), the Godot client
+    sends the Reference's 245; a Rust scenario pins both bytes; Defect row + `PROTOCOL_NOTES.md`;
+    live language check rerun green.
+  - Private-shop build now packs per-ware `SET_ITEM`s (`PrivateShopBuilt::set_items`,
+    `G/char.cpp:12242-12259`): without them the owner's client never populates its shop items.
+  - Rust regression scenario for the build-panel `CanHandleItem` gate (`private_shop.rs:647`).
+  - `PcCard::folded_job` (`G/char.cpp:2199-2208` race fold); `pc_skill.rs`, `quests.rs`,
+    `sash.rs`, `skill_admin.rs`, `view_encode.rs`, `full_set.rs`, `cg_private_shop.rs`,
+    `cg_variable.rs` live-play fixes (+633/-95 across 14 Rust files).
+  - Private-shop search-buy size skew recorded: the Reference sends 15 items/270 B per
+    `Packet.h:3653`, the Rewrite enforces 10/180 B per `length.h:140`; play-test impact noted,
+    Rust-side handling decided (STATUS row).
+- **Two Rewrite bugs found live, filed, fixes deferred (NOT legacy Defects, so no STATUS rows):**
+  - Post-warp HP transient: after a cross-channel reconnect warp the client reads HP slot 0
+    while the server holds the live value (760 at the levels played); the bar corrects on first
+    damage traffic. Suspect: enter/leave HP snapshot or loading-phase POINTS seeding. Fix: Rust
+    scenario + snapshot fix (next section).
+  - Client equip-window desync: after a server-confirmed equip the client's `EQUIPMENT[4]`
+    window still shows the old item (`worn=49001` vs the server's `99`). Suspect: the
+    equip-notify fan-out to the actor's equipment window. Fix: client notify (next section).
+- **macOS `.app` bundle rebuild and isolated verification:**
+  - Rebuilt `.tmp/bundle/Metin2 Prodomo 5.3.app` via `godot_client/build_macos_app.sh` (9.1 GB
+    self-contained bundle; universal `x86_64 arm64` Godot binary; `arm64`
+    `libmetin2_native.macos.dylib` with only `/usr/lib/libz.1.dylib`,
+    `/usr/lib/libc++.1.dylib`, and `/usr/lib/libSystem.B.dylib`), verified `codesign --verify
+    --deep --strict --verbose=2` (`valid on disk` / `satisfies its Designated Requirement`),
+    booted headless from isolated `cwd=/tmp` (VFS loaded 70,533 modern assets from
+    `Contents/Resources/assets/`, 7,303 items, 1,689 mobs, 114 skills, reached
+    `uiscript/LoginWindow.py`, `EXIT=0`, 0 script errors), and deleted `.tmp/bundle`.
+
+Gate receipts:
+
+Godot gates (`tools/godot_gates.sh`, host Godot 4.7.2):
+
+- First-run failure (recorded per `AGENTS.md`): 3 live suites failed (`live_g5_systems`,
+  `live_net_combat_social_guild`, `live_net_phases_and_intro`) because the shell's own
+  `PRODOMO_LIVE_HOST=127.0.0.1` leaked into the gate run, so the suites tried live logins against
+  the wrong ports instead of skipping. No suite or server fault. Reran with a clean env.
+- Final run: `EXIT=0` (155s); every suite `RESULT: 0 failed`; `module_calls`: 607 files, 3,653
+  ported, 0 not yet ported (0 functions); `godot-left: 0`.
+
+Host Live E2E gate (`tools/live_e2e_gate.sh`, real Rust `prodomo` + `prodomo-pg18` + Godot 4.7.2):
+
+- `live-net_intro`: rc=0 (35s), `script_errors=0`, `RESULT: 0 failed`;
+- `live-intro`: rc=0 (28s), `script_errors=0`, `RESULT: 0 failed`;
+- `live-e2e_full`: rc=0 (21s), `script_errors=0`, `RESULT: 0 failed`;
+- `live-g45_gameplay`: rc=0 (80s), `script_errors=0`, `RESULT: 0 failed`;
+- `live-g6_world3d`: rc=0 (29s), `script_errors=0`, `RESULT: 0 failed`;
+- `live-g5_systems`: rc=0 (93s), `script_errors=0`, `RESULT: 0 failed`;
+- `live-g5_2p_host`: rc=0 (75s), `script_errors=0`, `RESULT: 0 failed`;
+- `live-g5_2p_peer`: rc=0 (75s), `script_errors=0`, `RESULT: 0 failed`;
+- `left_scratch_dbs=0`, `failed=0`.
+
+Rust gates (`tools/gates.sh` inside `rust:1.100.0-bookworm`, `cargo 1.100.0` / `rustc 1.100.0`):
+
+- `godot`: not run (no Godot binary in the container; host gates above);
+- `fmt`: rc=0 (2s);
+- `build`: rc=0 (0s);
+- `clippy`: rc=0 (5s);
+- `test-nodb` (without `DATABASE_URL`): rc=0 (71s), `passed=5822 failed=0 ignored=0 targets=46`;
+- `test-db` (with `DATABASE_URL=postgres://prodomo:prodomo-test@prodomo-pg18:5432/prodomo`):
+  rc=0 (688s), `passed=5822 failed=0 ignored=0 targets=46`;
+- `doctest`: rc=0 (2s);
+- `doc`: rc=0 (2s);
+- `temp-files: 0`, `servers: 0`, `cores: 0`, `allows: 132`, `scratch-dbs: 0` (checked on host via
+  `psql`, after dropping the session's 5 live-server databases), `result: ok`.
+
+Parity: unchanged at 2,332 server rows (1,812 `ported`, 520 `unused`); 615 scenarios. Client
+Parity: 2,436 rows, 2,282 `ported`, 0 `partial`, 154 `unused`, 0 `missing`.

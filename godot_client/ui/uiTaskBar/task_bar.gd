@@ -379,6 +379,7 @@ func __IsInSafeMouseButtonSettingRange(arg):
 
 # uitaskbar.py:642 Destroy
 func Destroy():
+	Hide()
 	uiTaskBar.SaveMouseButtonSettings()
 	ClearDictionary()
 	if len(mouseModeButtonList) >= 2:
@@ -412,7 +413,9 @@ func Destroy():
 	tooltipST = null
 	tooltipEXP = null
 	mouseImage = null
-
+	if hWnd != null:
+		wndMgr.Destroy(hWnd)
+		hWnd = null
 
 # uitaskbar.py:682 __OnClickQuickPageUpButton
 func __OnClickQuickPageUpButton():

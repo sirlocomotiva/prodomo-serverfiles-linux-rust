@@ -1156,6 +1156,20 @@ impl PcCard {
             premium_time: character.premium_time,
         }
     }
+
+    /// `CHARACTER::GetJob` (`G/char.cpp:2199-2208`): the race folded to its class
+    /// through `RaceToJob` (`G/input_login.cpp:354-392`), 0-3. Races 4-7 are the
+    /// same classes as 0-3 (race 5 shoots and masters as the assassin); a race
+    /// past 7 falls back to the warrior, as `GetJob` does past `MAIN_RACE_MAX_NUM`.
+    /// The store checks 0-7, so the fallback is unreachable.
+    #[must_use]
+    pub fn folded_job(&self) -> u8 {
+        if self.job < 8 {
+            self.job % 4
+        } else {
+            0
+        }
+    }
 }
 
 /// The live fields `EncodeInsertPacket` writes into the ADD (`G/char.cpp:1080-1105`).

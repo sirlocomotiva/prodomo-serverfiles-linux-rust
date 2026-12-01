@@ -188,8 +188,12 @@ func Open(mobIdx, rankIdx):
 
 # uidungeontrack.py:1210 LogWindow.OnMouseWheel
 func OnMouseWheel(nLen):
-	if self.__children.get("scrollBar", null):
-		self.__children["scrollBar"].OnMouseWheel2(nLen)
+	var sb = self.__children.get("scrollBar", null)
+	if sb:
+		if nLen > 0:
+			sb.OnUp()
+		else:
+			sb.OnDown()
 		return true
 	return false
 

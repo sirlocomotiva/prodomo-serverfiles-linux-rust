@@ -45,7 +45,8 @@ func clear(pos, p_width, p_height):
 		return
 	for row in range(p_height):
 		var start = pos + (row * self.width)
-		self.grid[start] = true
+		# Defect: uireward.py:824 set self.grid[start] = True instead of False.
+		self.grid[start] = false
 		var col = 1
 		while col < p_width:
 			self.grid[start + col] = false

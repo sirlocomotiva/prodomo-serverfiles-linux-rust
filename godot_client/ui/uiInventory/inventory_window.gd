@@ -970,3 +970,9 @@ func RefreshVisibleCostume():
 # uiinventory.py:1086 InventoryWindow.VisibleCostume (app.ENABLE_HIDE_COSTUME_SYSTEM)
 func VisibleCostume(part, hidden):
 	net.SendChatPacket("/hide_costume %d %d" % [int(part), int(hidden)])
+
+# uiinventory.py:1205 InventoryWindow.OpenExInvenFallShortCountMsgDlg
+func OpenExInvenFallShortCountMsgDlg(enough_count):
+	var fmt: String = str(localeInfo.Get("EXINVEN_USE_ITEM_FAIL_FALL_SHORT"))
+	var msg: String = (fmt % int(enough_count)) if fmt.contains("%") else ("%s (%d)" % [fmt, int(enough_count)])
+	self.OnCreatePopUp(msg)

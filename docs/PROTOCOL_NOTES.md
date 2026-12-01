@@ -788,3 +788,40 @@ nothing for a row that stays put, including a belt row, which keeps window 9 in 
 refine element, transmutation, the **prototype's** flags and anti-flags (`item.cpp:221-226` and `item.h:78`; the
 row's own flag columns are not read), highlight, six sockets, and seven attributes. Highlight is
 the `SetItem` parameter, and the load passes none, so it is 0 for every loaded item.
+
+## The shop-search buy sends fifteen tables; the server reads ten (section 754)
+
+**The client always sends 270 bytes; the server consumes 180.** The Reference client's
+`SPacketCGPrivateShopSearchBuy` holds `aSelectedItems[15]` (`client/.../Packet.h:3653-3656`),
+fifteen 18-byte tables, and the send site writes the whole struct
+(`PythonNetworkStreamPhaseGame.cpp:6689-6691`). The legacy server struct holds
+`aSelectedItems[SELECTED_ITEM_MAX_NUM]` (`packet.h:1316-1319`), ten tables, and
+`PrivateShopSearchBuy` consumes `sizeof` it, 180 bytes (`input_main.cpp:5181`), looping ten
+(`:5202-5229`). The 90 trailing client bytes are then parsed as subsequent input.
+
+**Legacy survives by its zero skip, so an honest buy works.** The client fills at most ten
+tables (`SELECTED_ITEM_MAX_NUM = 10`, `PythonPrivateShop.h:60`) and zero-fills the rest, and
+`input.cpp:78-79` consumes a zero header byte without dispatch, so the 90 trailing zeros are
+swallowed one at a time and the buy lands. The Rewrite has no zero skip: an unknown frame
+closes the descriptor (ledger 160.5), so framing 180 would disconnect every search buy. The
+Rewrite frames the full 270 the client sends, settles the first ten tables exactly as legacy,
+and ignores the last five. Nonzero bytes there come only from a dishonest client, which could
+send the same bytes as records anyway, so ignoring them loses nothing.
+
+## The language-change byte differs between the client and the server (section 754)
+
+**The Reference client sends 245; the legacy server listens on 238.** The client's
+`HEADER_CG_CHANGE_LANGUAGE` is 245 (`client/source/UserInterface/Packet.h:91`) while
+the server's is 238 (`server/server/game/packet.h:90`), and the server dispatches only
+238 to `CInputMain::ChangeLanguage` (`input_main.cpp:3932-3934`). No `CG` header 245
+exists server-side (245 there is `HEADER_GC_REQUEST_CHANGE_LANGUAGE`), so a language
+change from the Reference client never reaches the handler: the two headers never met
+in legacy. This is categorically different from the dragon-soul sub-header naming
+divergence above, where the bytes are identical and only the vocabulary differs.
+
+**The Rewrite accepts both bytes.** 238 stays `HEADER_CG_CHANGE_LANGUAGE` and 245 is
+`HEADER_CG_CHANGE_LANGUAGE_ALIAS`, both framing the 2-byte `TPacketChangeLanguage`
+and dispatching to the one language step. The Godot client sends the Reference's 245.
+Without the alias, a Reference language change would hit the Rewrite's unknown-frame
+close (ledger 160.5) and disconnect the play test. The mismatch itself is a legacy
+Defect, recorded in `docs/STATUS.md`.

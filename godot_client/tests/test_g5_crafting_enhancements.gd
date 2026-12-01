@@ -242,7 +242,7 @@ func _test_ui_aura() -> void:
 	if main_inst != null:
 		cm.DeleteInstance(99101)
 	if prev_main != null:
-		cm.SetMainInstanceVID(prev_main.GetVirtualID())
+		cm.SetMainInstance(prev_main.GetVirtualID())
 
 
 func _test_ui_changelook() -> void:

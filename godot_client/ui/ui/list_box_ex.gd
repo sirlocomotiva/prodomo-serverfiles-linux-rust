@@ -233,6 +233,10 @@ func __GetViewItemCount():
 func __GetItemCount():
 	return len(self.itemList)
 
+# ui.py:1016 ListBoxEx.GetItemCount
+func GetItemCount():
+	return len(self.itemList)
+
 # ui.py:767 ListBoxEx.GetItemViewCoord
 func GetItemViewCoord(pos, itemWidth):
 	if localeInfo.IsARABIC():

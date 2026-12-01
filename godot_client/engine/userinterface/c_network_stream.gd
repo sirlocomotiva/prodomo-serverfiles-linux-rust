@@ -324,10 +324,11 @@ func Disconnect() -> void:
 
 # NetStream.cpp:367 CNetworkStream::Clear
 func Clear() -> void:
-	if m_sock == null:
-		return
-	m_sock.disconnect_from_host()
-	m_sock = null
+	# The legacy Clear always resets buffers and keys; only the socket
+	# disconnect is conditional (a null socket is already disconnected).
+	if m_sock != null:
+		m_sock.disconnect_from_host()
+		m_sock = null
 
 	m_szEncryptKey.fill(0)
 	m_szDecryptKey.fill(0)
@@ -653,6 +654,11 @@ func __PM2V1_SealPending() -> void:
 	if size <= 0:
 		return
 	var plain := m_sendBuf.slice(m_sendBufOutputPos, m_sendBufOutputPos + size)
+	# TEMP W2C debug: tap sealed client records (removed before landing).
+	if plain.size() >= 2 and int(plain[0]) == int(Packet.HEADER_CG_PRIVATE_SHOP):
+		print("TAP send shop sub=%d len=%d" % [int(plain[1]), plain.size()])
+		if int(plain[1]) == 0:
+			print("TAP build hex=" + plain.hex_encode())
 	m_sendBufOutputPos += size
 	__PopSendBuffer()
 	var login3Client := Packet.SizeOf("TPacketCGLogin3")

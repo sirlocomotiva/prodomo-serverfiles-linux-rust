@@ -5271,7 +5271,9 @@ impl GameState {
 
     /// One `ds.open_refine_window` call: with the qualification the reader's client
     /// hears `HEADER_GC_DRAGON_SOUL_REFINE` with `DS_SUB_HEADER_OPEN` (0) and a
-    /// default `TItemPos` (`G/char_dragonsoul.cpp:138-158`).
+    /// default `TItemPos`, and the window registers, as legacy sets
+    /// `m_pDragonSoulRefineWindowOpener` beside sending OPEN
+    /// (`G/char_dragonsoul.cpp:138-158`).
     fn open_ds_refine(&mut self, reader: Vid) {
         let qualified = self.affect_events.get(&reader).is_some_and(|event| {
             event
@@ -5282,6 +5284,7 @@ impl GameState {
         if !qualified {
             return;
         }
+        self.ds_windows.insert(reader);
         let mut open = Vec::new();
         protocol::gc_vid::GcDragonSoulRefine {
             sub_type: 0,
@@ -7177,6 +7180,33 @@ mod tests {
             vec![super::super::affect::affect_add_frame(held)],
             "the add joins the step's records"
         );
+    }
+
+    /// A quest `ds.open_refine_window` registers the window, as legacy sets the opener
+    /// beside sending OPEN (`G/char_dragonsoul.cpp:138-146`): a grade refine right after
+    /// needs no client OPEN. Without the qualification nothing registers.
+    #[test]
+    fn a_quest_ds_open_registers_the_refine_window() {
+        use super::super::fixtures::{a_world, enter_seeing_with, TestClock, PLACE};
+        let clock = TestClock::default();
+        let mut world = a_world(&clock);
+        let (mut inbox, _) = enter_seeing_with(&mut world, PLACE, 1, (5, 5), 10_000, &[]);
+        let reader = Vid::new(1);
+        world.open_ds_refine(reader);
+        assert!(!world.ds_window(reader), "unqualified: no window registers");
+        let mut event = fresh_affect_event();
+        event.affects.push(super::super::affect::Affect {
+            kind: crate::loading_phase::AFFECT_DRAGON_SOUL_QUALIFIED,
+            apply_on: 0,
+            value: 0,
+            flag: 0,
+            remaining: 60 * 365 * 24 * 60 * 60,
+            sp_cost: 0,
+        });
+        world.affect_events.insert(reader, event);
+        world.open_ds_refine(reader);
+        assert!(world.ds_window(reader), "qualified: the window registers");
+        assert!(inbox.try_recv().is_ok(), "the OPEN reaches the client");
     }
 
     /// `pc.change_money` joins the step: a later read sees the moved gold, and the amounts

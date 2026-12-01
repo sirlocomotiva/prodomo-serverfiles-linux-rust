@@ -16,8 +16,8 @@
 //! 12529/14109/17209/16209, the warrior's 11299/13049/15189/3159/12249/14109/
 //! 17109/16109, the shaman's 11899/13049/15189/7159/12669/14109/17209/16209 and
 //! the assassin's 11499/13049/15189/1139/12389/14109/17189/16189. The attribute
-//! tables are the legacy arms' `(APPLY_*, value)` pairs. A job past the shaman's
-//! runs neither arm, as the legacy switches' missing `default` does.
+//! tables are the legacy arms' `(APPLY_*, value)` pairs. A race past 7 falls back
+//! to the warrior's kit, as `GetJob` does past `MAIN_RACE_MAX_NUM`.
 
 use common::vid::Vid;
 use world::character::{wear_full_set, ItemChange, MoveDone, MoveKind};
@@ -83,9 +83,10 @@ impl GameState {
     ///
     /// As [`GameState::move_item`].
     pub fn item_full_set(&mut self, vid: Vid, actor: Mover) -> Result<MovedItems, MoveItemRefused> {
-        let Some(job) = self.bodies.get(&vid).map(|body| body.card.job) else {
+        let Some(job) = self.bodies.get(&vid).map(|body| body.card.folded_job()) else {
             return Err(MoveItemRefused::NoSuchCharacter { vid });
         };
+        // `BYTE job = ch->GetJob()` (`G/cmd_gm.cpp:4761`).
         let Some(kit) = KIT.get(usize::from(job)) else {
             return self.empty_full_set(vid, actor, MoveKind::FullSet);
         };
@@ -317,7 +318,15 @@ mod tests {
 
     #[test]
     fn each_job_s_kit_lands_its_eight() {
-        for (job, body) in [(1, 11499), (2, 11699), (3, 11899)] {
+        for (job, body) in [
+            (1, 11499),
+            (2, 11699),
+            (3, 11899),
+            (4, 11299),
+            (5, 11499),
+            (6, 11699),
+            (7, 11899),
+        ] {
             let mut world = kitted(job);
             let moved = world.item_full_set(Vid::new(VID), mover()).unwrap();
             assert_eq!(
@@ -400,11 +409,20 @@ mod tests {
     }
 
     #[test]
-    fn a_job_past_the_shaman_s_runs_nothing() {
+    fn a_race_past_the_eighth_falls_back_to_the_warrior_s() {
         let mut world = kitted(9);
         let moved = world.item_full_set(Vid::new(VID), mover()).unwrap();
-        assert!(moved.records.is_empty());
-        assert!(moved.changes.is_empty());
+        assert_eq!(
+            worn(&world, EWearPositions::Body).map(|(_, v)| v),
+            Some(11299),
+            "GetJob falls back to the warrior past MAIN_RACE_MAX_NUM"
+        );
+        let created = moved
+            .changes
+            .iter()
+            .filter(|change| matches!(change, RowChange::Created(_)))
+            .count();
+        assert_eq!(created, 8);
     }
 
     #[test]

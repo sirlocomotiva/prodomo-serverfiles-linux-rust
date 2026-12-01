@@ -314,7 +314,7 @@ Key every coverage metric on the **wire byte**, never on an identifier name.
 
 | direction | registered | implemented | missing |
 |---|---|---|---|
-| client to game | 92 | 91 | 1 (`KEY_AGREEMENT`, dead: `_IMPROVED_PACKET_ENCRYPTION_` is never defined) |
+| client to game | 93 | 92 | 1 (`KEY_AGREEMENT`, dead: `_IMPROVED_PACKET_ENCRYPTION_` is never defined) |
 | game to client | 134 | 125 | 9 (5 fixed-size, 4 dynamic; `REFINE_INFORMATION` and `SYNC_POSITION` have codecs and stale flags, `docs/STATUS.md` C8) |
 
 - The game-to-client registration table was taken from the client's `PythonNetworkStream.cpp`

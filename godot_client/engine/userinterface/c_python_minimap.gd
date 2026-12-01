@@ -12,6 +12,8 @@ const TYPE_WARP := 5
 const TYPE_WAYPOINT := 6
 const TYPE_PARTY := 7
 const TYPE_EMPIRE := 8
+# TYPE_EMPIRE_END = 12, TYPE_TARGET = 13 (PythonMiniMap.h EType, EMPIRE_NUM = 4)
+const TYPE_TARGET := 13
 
 const MIN_SCALE := 0.5
 const MAX_SCALE := 2.0
@@ -30,6 +32,10 @@ var _show_atlas: bool = false
 var _atlas_loaded: bool = false
 var _atlas_size_x: float = 256.0
 var _atlas_size_y: float = 256.0
+# Atlas world span in local units: terrainCount * TERRAIN_XSIZE (128 * 200 = 25600).
+# Bounds for UpdateTarget; 0 until LoadAtlas, as m_fAtlasMaxX in __Initialize.
+var _atlas_max_x: float = 0.0
+var _atlas_max_y: float = 0.0
 var _atlas_screen_x: float = 0.0
 var _atlas_screen_y: float = 0.0
 var _atlas_window: WeakRef = null
@@ -163,6 +169,8 @@ func LoadAtlas() -> bool:
 			if sz.x > 0 and sz.y > 0:
 				_atlas_size_x = float(sz.x) * 256.0
 				_atlas_size_y = float(sz.y) * 256.0
+				_atlas_max_x = float(sz.x) * 25600.0
+				_atlas_max_y = float(sz.y) * 25600.0
 				return true
 	_atlas_size_x = 256.0
 	_atlas_size_y = 256.0
@@ -255,6 +263,61 @@ func RemoveWayPoint(dwID: int) -> void:
 
 func HasWayPoint(dwID: int) -> bool:
 	return _waypoints.has(dwID)
+
+
+# PythonMiniMap.cpp:729 CPythonMiniMap::ClearAtlasMarkInfo
+func ClearAtlasMarkInfo() -> void:
+	_atlas_marks.clear()
+
+
+# PythonMiniMap.cpp:735 CPythonMiniMap::RegisterAtlasMark
+# CActorInstance::TYPE_NPC = 1, TYPE_WARP = 3 (ActorInstance.h EType). Other types are
+# ignored, as the switch has no default. The port keeps one mark array; Reference keeps
+# NPC and warp vectors apart for rendering, which the port stubs (UpdateAtlas is pass).
+func RegisterAtlasMark(byType: int, c_szName: String, lx: int, ly: int) -> void:
+	var text := c_szName
+	var mark_type := -1
+	if byType == 1:
+		mark_type = TYPE_NPC
+	elif byType == 3:
+		mark_type = TYPE_WARP
+		var sp := text.find(" ")
+		if sp >= 0:
+			text = text.substr(0, sp)
+	else:
+		return
+	_atlas_marks.append({"type": mark_type, "name": text, "x": float(lx), "y": float(ly)})
+
+
+# PythonMiniMap.cpp:800/829 CPythonMiniMap::CreateTarget (both overloads; dwVID defaults 0)
+# Reference AddWayPoint ignores a duplicate id; the port's overwrites, so guard here.
+func CreateTarget(iID: int, c_szName: String, dwVID: int = 0) -> void:
+	if HasWayPoint(iID):
+		return
+	AddWayPoint(TYPE_TARGET, iID, 0.0, 0.0, c_szName, dwVID)
+
+
+# PythonMiniMap.cpp:805 CPythonMiniMap::UpdateTarget
+# ix/iy are map-local world units (after __GlobalPositionToLocalPosition). The port atlas
+# is origin-based (no base offset; see GetAtlasInfo), so the bounds are [0, world span]
+# rather than [base, base + max]. Waypoints store atlas units (world / 100), which
+# GetAtlasInfo multiplies back.
+func UpdateTarget(iID: int, ix: int, iy: int) -> void:
+	if not HasWayPoint(iID):
+		return
+	var wp: Dictionary = _waypoints[iID]
+	if int(wp.get("chr_vid", 0)) != 0:
+		if CPythonCharacterManager.Instance().GetInstancePtr(int(wp["chr_vid"])) != null:
+			return
+	if ix < 0 or iy < 0 or float(ix) > _atlas_max_x or float(iy) > _atlas_max_y:
+		return
+	wp["x"] = float(ix) / 100.0
+	wp["y"] = float(iy) / 100.0
+
+
+# PythonMiniMap.cpp:834 CPythonMiniMap::DeleteTarget
+func DeleteTarget(iID: int) -> void:
+	RemoveWayPoint(iID)
 
 
 # PythonMiniMap.cpp:890 CPythonMiniMap::RegisterAtlasWindow / UnregisterAtlasWindow

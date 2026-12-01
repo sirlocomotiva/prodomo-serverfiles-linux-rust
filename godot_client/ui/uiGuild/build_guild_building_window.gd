@@ -488,7 +488,7 @@ func __IsEnoughMaterialPlywood():
 
 
 # uiguild.py:2473 BuildGuildBuildingWindow.__OnSelectCategory
-func __OnSelectCategory():
+func __OnSelectCategory(_key = null, _text = null):
 	self.listScrollBar.SetPos(0.0)
 	self.__RefreshItem()
 
@@ -535,7 +535,7 @@ func __SetBuildingData(data):
 
 
 # uiguild.py:2528 BuildGuildBuildingWindow.__OnSelectBuilding
-func __OnSelectBuilding():
+func __OnSelectBuilding(_key = null, _text = null):
 	var data_list = uiGuild.BUILDING_DATA_LIST
 	var buildingIndex = self.buildingList.GetSelectedItem()
 	if buildingIndex >= len(data_list):

@@ -690,7 +690,7 @@ var m_swordRefineEffectLeft: int = 0
 var m_armorRefineEffect: int = 0
 var m_dwSashEffect: int = 0
 var m_auraRefineEffect: int = 0
-var m_dwEmoticonTime: int = 0
+var m_dwEmoticonTime: int = -1
 var m_dwLastEmoticon: int = -1
 
 # Position, Movement & Rotation (Metin2 cm Z-up)
@@ -1206,7 +1206,7 @@ func __Initialize() -> void:
 	m_stName = ""
 	m_bDamageEffectType = false
 	m_dwDuelMode = DUEL_NONE
-	m_dwEmoticonTime = 0
+	m_dwEmoticonTime = -1
 	m_dwLastEmoticon = -1
 	m_IsAlwaysRender = false
 	m_byPremium = 0
@@ -4196,7 +4196,7 @@ func __SetAffect(eAffect: int, isVisible: bool) -> void:
 # InstanceBaseEffect.cpp:1046 CInstanceBase::IsPossibleEmoticon
 func IsPossibleEmoticon() -> bool:
 	var now: int = CTimer.ELTimer_GetMSec()
-	if m_dwEmoticonTime != 0 and ((now - m_dwEmoticonTime) & 0xFFFFFFFF) < 1000:
+	if m_dwEmoticonTime != -1 and ((now - m_dwEmoticonTime) & 0xFFFFFFFF) < 1000:
 		return false
 	return true
 
@@ -4218,8 +4218,6 @@ func SetEmoticon(eEmoticon: int) -> void:
 		m_dwLastEmoticon = eEmoticon
 		AttachEffectByID(0, "", int(ms_adwCRCAffectEffect.get(EFFECT_EMOTICON + eEmoticon, EFFECT_EMOTICON + eEmoticon)))
 		m_dwEmoticonTime = CTimer.ELTimer_GetMSec()
-		if m_dwEmoticonTime == 0:
-			m_dwEmoticonTime = 1
 
 
 func AddDamageEffect(damage: int, flag: int, bSelf: bool, bTarget: bool) -> void:

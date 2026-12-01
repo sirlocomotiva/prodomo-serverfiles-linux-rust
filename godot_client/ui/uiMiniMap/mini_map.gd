@@ -255,6 +255,7 @@ func __LoadWindow():
 # uiminimap.py:416 Destroy
 func Destroy():
 	HideMiniMap()
+	Hide()
 	if AtlasWindow != null:
 		AtlasWindow.Destroy()
 		AtlasWindow = null
@@ -264,7 +265,9 @@ func Destroy():
 	RankingButton = null
 	ClearDictionary()
 	__Initialize()
-
+	if hWnd != null:
+		wndMgr.Destroy(hWnd)
+		hWnd = null
 
 # uiminimap.py:428 RankGlobalRefresh
 func RankGlobalRefresh():

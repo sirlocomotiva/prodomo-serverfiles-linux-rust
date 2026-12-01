@@ -1625,7 +1625,7 @@ static func SetRestrictMovementArea(hWnd: Variant, ix: Variant, iy: Variant, iwi
 
 # PythonWindowManagerModule.cpp:2588 wndMgrSetOutlineFlag
 static func SetOutlineFlag(iFlag: Variant) -> Variant:
-	CWindow.g_bOutlineBoxEnable = int(iFlag) != 0
+	CWindow.g_bOutlineBoxEnable = 1 if int(iFlag) != 0 else 0
 	return null
 
 

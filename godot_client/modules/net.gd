@@ -358,9 +358,12 @@ static func SendAuraRefineCheckIn(a: Variant, b: Variant, c: Variant, d: Variant
 
 
 # PythonNetworkStreamModule.cpp netSendAuraRefineCheckOut
-static func SendAuraRefineCheckOut(dstPos: Variant, bType: int) -> void:
-	var dst: Dictionary = dstPos if dstPos is Dictionary else _ItemPos(dstPos[0], dstPos[1])
-	CPythonNetworkStream.Instance().SendAuraRefineCheckOut(dst, bType)
+static func SendAuraRefineCheckOut(a: Variant, b: Variant, c: Variant = null) -> void:
+	if c != null:
+		CPythonNetworkStream.Instance().SendAuraRefineCheckOut(_ItemPos(a, b), int(c))
+		return
+	var dst: Dictionary = a if a is Dictionary else (_ItemPos(a[0], a[1]) if a is Array else {"window_type": GameType.AURA_REFINE, "cell": int(a)})
+	CPythonNetworkStream.Instance().SendAuraRefineCheckOut(dst, int(b))
 
 
 # PythonNetworkStreamModule.cpp netSendAuraRefineAccept
@@ -559,22 +562,68 @@ static func SendClosePrivateShopSearchPacket() -> void:
 
 # PythonNetworkStreamModule.cpp netSendPrivateShopSearchPacket
 static func SendPrivateShopSearchPacket(filterDict: Dictionary) -> void:
-	CPythonNetworkStream.Instance().SendPrivateShopSearchPacket(filterDict)
+	if filterDict.has("Filter"):
+		CPythonNetworkStream.Instance().SendPrivateShopSearchPacket(filterDict)
+		return
+	var attrs: Array = []
+	for _i in 7:
+		attrs.append({"bType": 0, "sValue": 0})
+	var f := {
+		"dwVnum": 0, "szOwnerName": "", "iItemType": 0, "iItemSubType": 0,
+		"iJob": 0, "iGender": 0, "wMinStack": 0, "wMaxStack": 0,
+		"bMinRefine": 0, "bMaxRefine": 0, "dwMinLevel": 0, "dwMaxLevel": 0,
+		"aAttr": attrs, "wSashAbsorption": 0, "bAlchemyLevel": 0, "bAlchemyClarity": 0,
+	}
+	var use_filter := 0
+	for key in filterDict.keys():
+		var i := int(key)
+		var val: Variant = filterDict[key]
+		match i:
+			0: f["dwVnum"] = int(val)
+			1: f["szOwnerName"] = str(val)
+			2: f["iItemType"] = int(val)
+			3: f["iItemSubType"] = int(val)
+			4: f["iJob"] = int(val); use_filter = 1
+			5: f["iGender"] = int(val); use_filter = 1
+			6: f["wMinStack"] = int(val); use_filter = 1
+			7: f["wMaxStack"] = int(val); use_filter = 1
+			8: f["bMinRefine"] = int(val); use_filter = 1
+			9: f["bMaxRefine"] = int(val); use_filter = 1
+			10: f["dwMinLevel"] = int(val); use_filter = 1
+			11: f["dwMaxLevel"] = int(val); use_filter = 1
+			12, 13, 14, 15, 16:
+				if val is Array and val.size() >= 2 and int(val[0]) != 0:
+					attrs[i - 12] = {"bType": int(val[0]), "sValue": int(val[1])}
+					use_filter = 1
+			17: f["wSashAbsorption"] = int(val); use_filter = 1
+			18: f["bAlchemyLevel"] = int(val); use_filter = 1
+			19: f["bAlchemyClarity"] = int(val); use_filter = 1
+	CPythonNetworkStream.Instance().SendPrivateShopSearchPacket({"Filter": f, "bUseFilter": use_filter})
 
 
 # PythonNetworkStreamModule.cpp netSendPrivateShopSearchBuyPacket
 static func SendPrivateShopSearchBuyPacket(selectedItem: Variant) -> void:
 	var payload: Dictionary
-	if selectedItem is Dictionary:
+	if selectedItem is Dictionary and selectedItem.has("aSelectedItems"):
 		payload = selectedItem
 	else:
-		var arr := []
+		var items: Array = []
+		var ps := CPythonPrivateShop.Instance()
 		if selectedItem is Array:
 			for v in selectedItem:
-				arr.append(int(v))
-		while arr.size() < 10:
-			arr.append(-1)
-		payload = {"arSelectedItem": arr}
+				if items.size() >= 15:
+					break
+				var d: Variant = ps.GetSearchItemData(int(v)) if ps != null else null
+				if d is Dictionary:
+					var pr: Dictionary = d.get("TPrice", {})
+					items.append({
+						"dwShopID": int(d.get("dwShopID", 0)),
+						"wPos": int(d.get("wPos", 0)),
+						"TPrice": {"llGold": int(pr.get("llGold", 0)), "dwCheque": int(pr.get("dwCheque", 0))},
+					})
+		while items.size() < 15:
+			items.append({"dwShopID": 0, "wPos": 0, "TPrice": {"llGold": 0, "dwCheque": 0}})
+		payload = {"aSelectedItems": items}
 	CPythonNetworkStream.Instance().SendPrivateShopSearchBuyPacket(payload)
 
 

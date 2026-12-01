@@ -405,9 +405,10 @@ func SendShopSellPacketNew(bySlot: int, byCount: int) -> bool:
 	if not SendPacket("TPacketCGShop", {"header": Packet.HEADER_CG_SHOP, "subheader": _SHOP_SUBHEADER_CG_SELL2}):
 		return false
 	var payload := PackedByteArray()
-	payload.resize(3)
+	payload.resize(4)
 	payload[0] = bySlot & 0xFF
-	payload.encode_u16(1, byCount & 0xFFFF)
+	payload[1] = 0
+	payload.encode_u16(2, byCount & 0xFFFF)
 	if not Send(payload):
 		return false
 	return SendSequence()

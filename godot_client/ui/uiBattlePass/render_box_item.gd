@@ -127,11 +127,8 @@ func _init():
 
 
 # uibattlepass.py:165 RenderBoxItem.__del__
-func _notification(what: int) -> void:
-	if what == NOTIFICATION_PREDELETE:
-		self.itemList = []
-		self.selectedDungeon = 0
-		self.globalParent = null
+func _notification(_what: int) -> void:
+	pass
 
 
 # uibattlepass.py:173 RenderBoxItem.SetGlobalParent

@@ -243,6 +243,10 @@ static var s_kInstanceDoubles := {}
 static var gs_nextDownloadMarkTime := 0
 # PythonNetworkStream.cpp:172 g_iLastPacket.
 static var g_iLastPacket := [0, 0]
+# Test hook (not a port): every header CheckPacket has accepted since the last
+# clear. g_iLastPacket's two slots race bursty followers (a death burst evicts
+# GC_EVENT_KW_SCORE before a 350ms poll notices it); this list never evicts.
+static var g_seenPackets: Array = []
 # PythonNetworkStreamPhaseLoading.cpp:304 gs_fieldMusic_fileName, :305 gs_fieldMusic_volume.
 static var gs_fieldMusic_fileName := ""
 static var gs_fieldMusic_volume := 1.0 / 5.0 * 0.1
@@ -790,6 +794,7 @@ func CheckPacket() -> int:
 
 	g_iLastPacket[0] = g_iLastPacket[1]
 	g_iLastPacket[1] = header
+	g_seenPackets.append(header)
 	return header
 
 
@@ -1690,16 +1695,34 @@ func IsInsultIn(c_szMsg: String) -> bool:
 func LoadInsultList(c_szInsultListFileName: String) -> bool:
 	var data: Variant = _CallInstance("CEterPackManager", "Get", [c_szInsultListFileName], null)
 	if data == null or not (data is PackedByteArray):
+		var tree := Engine.get_main_loop() as SceneTree
+		var vfs: Node = tree.root.get_node_or_null("VFS") if tree != null and tree.root != null else null
+		if vfs != null:
+			var path := c_szInsultListFileName
+			if not bool(vfs.call("file_exists", path)):
+				var base := path.get_file()
+				if bool(vfs.call("file_exists", "locale/insult/" + base)):
+					path = "locale/insult/" + base
+				elif bool(vfs.call("file_exists", "locale/insult/en.txt")):
+					path = "locale/insult/en.txt"
+			if bool(vfs.call("file_exists", path)):
+				data = vfs.call("read_bytes", path)
+	if data == null or not (data is PackedByteArray) or (data as PackedByteArray).is_empty():
 		return false
 	var kMemTextFileLoader: Object = _NewObject("CMemoryTextFileLoader")
-	if kMemTextFileLoader == null:
-		return false
-	kMemTextFileLoader.call("Bind", (data as PackedByteArray).size(), data)
-
+	if kMemTextFileLoader != null:
+		kMemTextFileLoader.call("Bind", (data as PackedByteArray).size(), data)
+		_CallMember(m_kInsultChecker, "CInsultChecker", "Clear")
+		for dwLineIndex in int(kMemTextFileLoader.call("GetLineCount")):
+			var c_rstLine: Variant = kMemTextFileLoader.call("GetLineString", dwLineIndex)
+			_CallMember(m_kInsultChecker, "CInsultChecker", "AppendInsult", [c_rstLine])
+		return true
+	var lines := (data as PackedByteArray).get_string_from_utf8().split("\n")
 	_CallMember(m_kInsultChecker, "CInsultChecker", "Clear")
-	for dwLineIndex in int(kMemTextFileLoader.call("GetLineCount")):
-		var c_rstLine: Variant = kMemTextFileLoader.call("GetLineString", dwLineIndex)
-		_CallMember(m_kInsultChecker, "CInsultChecker", "AppendInsult", [c_rstLine])
+	for ln in lines:
+		var clean := ln.strip_edges()
+		if not clean.is_empty():
+			_CallMember(m_kInsultChecker, "CInsultChecker", "AppendInsult", [clean])
 	return true
 
 

@@ -15,10 +15,8 @@ func _init():
 		self._LoadScript()
 
 # uiinventorymenu.py:13 InventoryMenuDialog.__del__
-func _notification(what: int) -> void:
-	if what == NOTIFICATION_PREDELETE:
-		self.interface = null
-		super._notification(what)
+func _notification(_what: int) -> void:
+	pass
 
 # uiinventorymenu.py:17 InventoryMenuDialog.Destroy
 func Destroy():

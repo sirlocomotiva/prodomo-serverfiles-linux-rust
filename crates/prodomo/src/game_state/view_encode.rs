@@ -12,7 +12,7 @@
 use common::cfloat::f32_to_i32;
 use common::vid::Vid;
 use protocol::gc_actors::GcCharacterMove;
-use protocol::gc_fields::{GcNamed, GC_NAME_FIELD_SIZE, HEADER_GC_ITEM_OWNERSHIP};
+use protocol::gc_fields::{GcNamed, GcShopSign, GC_NAME_FIELD_SIZE, HEADER_GC_ITEM_OWNERSHIP};
 use protocol::gc_item_window::GcItemGroundAdd;
 use protocol::gc_position::GcWalkMode;
 use protocol::gc_vid::{GcHeaderAndDword, HEADER_GC_CHARACTER_DEL, HEADER_GC_ITEM_GROUND_DEL};
@@ -352,6 +352,14 @@ impl GameState {
                 }
                 if let Some(record) = encoded.reverse {
                     self.send_to(of, record, reply);
+                }
+                // A seller's sign is re-sent with every insert (`G/char.cpp:1238-1246`): the
+                // shop-build polymorph reencodes with a remove first, and without this the
+                // watcher's client erases the board the build's broadcast had shown.
+                if let Some(shop) = self.my_shops.get(&Vid::new(of)) {
+                    let mut record = Vec::new();
+                    GcShopSign::new(of, shop.sign).encode_into(&mut record);
+                    self.send_to(to, record, reply);
                 }
             }
             EntityKey::Npc(npc) => {
@@ -900,6 +908,57 @@ mod tests {
         assert_eq!(reply[2], walk_mode(8, WALKMODE_RUN));
         assert!(drained(&mut seven).is_empty());
         assert_eq!(drained(&mut eight).len(), 2, "7's pair");
+    }
+    /// A seller's insert ends with its shop sign (`G/char.cpp:1238-1246`); without a shop
+    /// the insert carries none.
+    #[test]
+    fn a_seller_s_insert_ends_with_its_shop_sign() {
+        use protocol::gc_fields::GC_SHOP_SIGN_FIELD_SIZE;
+
+        use super::super::myshop::{MyShop, MYSHOP_WINDOW_SLOTS};
+
+        let clock = TestClock::default();
+        let mut world = a_world(&clock);
+        let mut seven = enter(&mut world, 7, (3200, 3200), 820);
+        let mut eight = enter(&mut world, 8, (3300, 3200), 820);
+        let _ = (drained(&mut seven), drained(&mut eight));
+        world.deliver(
+            &[Effect::Insert {
+                of: EntityKey::Character(8),
+                to: EntityKey::Character(7),
+            }],
+            None,
+        );
+        let plain: Vec<Vec<u8>> = drained(&mut seven);
+        assert!(
+            !plain.is_empty(),
+            "the insert without a shop still sends its pair"
+        );
+        let mut sign = [0u8; GC_SHOP_SIGN_FIELD_SIZE];
+        sign[..8].copy_from_slice(b"LiveSign");
+        world.my_shops.insert(
+            Vid::new(8),
+            MyShop {
+                sign,
+                slots: [None; MYSHOP_WINDOW_SLOTS],
+            },
+        );
+        world.deliver(
+            &[Effect::Insert {
+                of: EntityKey::Character(8),
+                to: EntityKey::Character(7),
+            }],
+            None,
+        );
+        let mut expected = Vec::new();
+        GcShopSign::new(8, sign).encode_into(&mut expected);
+        let with_sign: Vec<Vec<u8>> = drained(&mut seven);
+        assert_eq!(with_sign.len(), plain.len() + 1);
+        assert_eq!(
+            with_sign.last(),
+            Some(&expected),
+            "the sign rides last on the insert"
+        );
     }
 
     /// `PacketAround` sends one copy to each player in view, none to an NPC, none to a player

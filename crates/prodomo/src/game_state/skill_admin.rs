@@ -518,10 +518,11 @@ impl GameState {
         let Some(body) = self.bodies.get(&vid) else {
             return Vec::new();
         };
-        let (job, group) = (body.card.job, body.card.skill_group);
+        let (job, group) = (body.card.folded_job(), body.card.skill_group);
         let _horse = self.plant_horse_level(vid, i32::from(SKILL_MAX_LEVEL));
         let mut usable = Vec::new();
         if group >= 1 {
+            // `SkillList[GetJob()]` (`G/char_skill.cpp:4141`).
             if let Some(row) = usize::from(job)
                 .checked_mul(2)
                 .and_then(|base| base.checked_add(usize::from(group) - 1))
@@ -935,5 +936,21 @@ mod tests {
         assert_eq!(planted.len(), 22, "no group, no group six");
         assert_eq!(world.pc_skill_level(OTHER, 1), 0);
         assert_eq!(world.pc_skill_level(OTHER, 151), 40, "the guild nine land");
+        // Race 5 folds to the assassin (`RaceToJob`), so its group six plants.
+        world
+            .bodies
+            .get_mut(&Vid::new(OTHER))
+            .expect("the card")
+            .card
+            .job = 5;
+        world
+            .bodies
+            .get_mut(&Vid::new(OTHER))
+            .expect("the card")
+            .card
+            .skill_group = 1;
+        let planted = world.run_all_skill_master(Vid::new(OTHER));
+        assert_eq!(planted.len(), 28, "race 5 plants the six");
+        assert_eq!(world.pc_skill_level(OTHER, 31), 40, "the assassin six land");
     }
 }

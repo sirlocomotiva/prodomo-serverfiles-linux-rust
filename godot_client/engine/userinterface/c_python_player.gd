@@ -69,9 +69,9 @@ const ITEM_SOCKET_SLOT_MAX_NUM := 6
 const ITEM_ATTRIBUTE_SLOT_MAX_NUM := 7
 const AURA_SLOT_MAX := 3
 
-const POINT_GAYA := 175
-const POINT_BLACK := 176
-const POINT_SECURED_STATE := 177
+const POINT_BLACK := 145 # Packet.h:1666 / crates/common/src/point_slot.rs:308 POINT_INVEN
+const POINT_GAYA := 207 # Packet.h:1719 / crates/common/src/point_slot.rs:406 POINT_GAYA
+const POINT_SECURED_STATE := 208 # Packet.h:1723 / crates/common/src/point_slot.rs:408 POINT_SECURED_STATE
 
 static var _instance: CPythonPlayer = null
 
@@ -309,6 +309,24 @@ func Clear() -> void:
 	m_affects.clear()
 	m_bAuraRefineWindowOpen = false
 	m_bAuraRefineWindowType = 0
+	m_aAuraItems.clear()
+	m_aAuraActivatedSlots.clear()
+	for _i in AURA_SLOT_MAX:
+		m_aAuraItems.append(_MakeEmptyItem())
+		m_aAuraActivatedSlots.append(GameType.NPOS())
+	m_aAuraRefineInfoLevel = [0, 0]
+	m_aAuraRefineInfoExpPct = [0, 0]
+	m_kAutoPotionInfo = [
+		{"bActivated": false, "currentAmount": 0, "totalAmount": 0, "inventorySlotIndex": 0},
+		{"bActivated": false, "currentAmount": 0, "totalAmount": 0, "inventorySlotIndex": 0},
+	]
+	m_bWorldBossEnable = false
+	m_vecWorldBossRanking.clear()
+	m_dwGuildID = 0
+	m_strGuildName = ""
+	m_strProtectedPassword = ""
+
+
 static var _net_stream_override: Variant = null
 static var _char_mgr_override: Variant = null
 
@@ -625,16 +643,15 @@ func GetItemSlotIndex(dwVnum: int) -> int:
 	return -1
 
 
+# PythonPlayer.cpp:769 CPythonPlayer::SetItemCount: only sets the count, even to 0;
+# erasing the row would wipe the vnum and drop later updates to the cell.
 func SetItemCount(Cell: Dictionary, byCount: int) -> void:
 	var w: int = int(Cell.get("window_type", GameType.INVENTORY))
 	var c: int = int(Cell.get("cell", 0))
 	var d := _GetWindowDict(w)
 	if not d.has(c):
 		return
-	if byCount <= 0:
-		d.erase(c)
-	else:
-		d[c]["count"] = byCount
+	d[c]["count"] = byCount
 
 
 func SetItemMetinSocket(Cell: Dictionary, dwMetinSocketIndex: int, dwMetinNumber: int) -> void:
@@ -672,13 +689,36 @@ func GetItemAttribute(Cell: Dictionary, dwAttrIndex: int) -> Array:
 	return [int(a["bType"]), int(a["sValue"])]
 
 
+# PythonPlayer.cpp:779 CPythonPlayer::SetItemTransmutation
+func SetItemTransmutation(Cell: Dictionary, dwVnum: int) -> void:
+	if not GameType.TItemPos_IsValidCell(Cell):
+		return
+	var w: int = int(Cell.get("window_type", GameType.INVENTORY))
+	var c: int = int(Cell.get("cell", 0))
+	var d := _GetWindowDict(w)
+	if not d.has(c):
+		d[c] = _MakeEmptyItem()
+	d[c]["transmutation"] = dwVnum
+
+
 func GetItemTransmutation(Cell: Dictionary) -> int:
 	return int(GetItemData(Cell)["transmutation"])
 
 
+# PythonPlayer.cpp:823 CPythonPlayer::SetItemRefineElement
+func SetItemRefineElement(Cell: Dictionary, dwRefineElement: int) -> void:
+	if not GameType.TItemPos_IsValidCell(Cell):
+		return
+	var w: int = int(Cell.get("window_type", GameType.INVENTORY))
+	var c: int = int(Cell.get("cell", 0))
+	var d := _GetWindowDict(w)
+	if not d.has(c):
+		d[c] = _MakeEmptyItem()
+	d[c]["refine_element"] = dwRefineElement
+
+
 func GetItemRefineElement(Cell: Dictionary) -> int:
 	return int(GetItemData(Cell)["refine_element"])
-
 
 func MoveItemData(SrcCell: Dictionary, DstCell: Dictionary) -> void:
 	var src_data := GetItemData(SrcCell)
@@ -1303,7 +1343,9 @@ func RequestAddLocalQuickSlot(dwLocalSlotIndex: int, dwWndType: int, dwWndItemPo
 	if dwLocalSlotIndex < 0 or dwLocalSlotIndex >= QUICKSLOT_MAX_POS:
 		return
 	var g := LocalQuickSlotIndexToGlobalQuickSlotIndex(dwLocalSlotIndex)
-	CPythonNetworkStream.Instance().SendQuickSlotAddPacket(g, dwWndType, dwWndItemPos)
+	var net: Variant = _NetStream()
+	if net != null and net.has_method("SendQuickSlotAddPacket"):
+		net.call("SendQuickSlotAddPacket", g, dwWndType, dwWndItemPos)
 
 
 # PythonPlayer.cpp:937 CPythonPlayer::RequestAddToEmptyLocalQuickSlot
@@ -1311,7 +1353,9 @@ func RequestAddToEmptyLocalQuickSlot(dwWndType: int, dwWndItemPos: int) -> void:
 	for i in QUICKSLOT_MAX_POS:
 		var g := LocalQuickSlotIndexToGlobalQuickSlotIndex(i)
 		if g < QUICKSLOT_MAX_NUM and int(m_aQuickSlot[g]["Type"]) == 0:
-			CPythonNetworkStream.Instance().SendQuickSlotAddPacket(g, dwWndType, dwWndItemPos)
+			var net: Variant = _NetStream()
+			if net != null and net.has_method("SendQuickSlotAddPacket"):
+				net.call("SendQuickSlotAddPacket", g, dwWndType, dwWndItemPos)
 			return
 
 
@@ -1319,13 +1363,17 @@ func RequestAddToEmptyLocalQuickSlot(dwWndType: int, dwWndItemPos: int) -> void:
 func RequestDeleteGlobalQuickSlot(dwGlobalSlotIndex: int) -> void:
 	if dwGlobalSlotIndex < 0 or dwGlobalSlotIndex >= QUICKSLOT_MAX_NUM:
 		return
-	CPythonNetworkStream.Instance().SendQuickSlotDelPacket(dwGlobalSlotIndex)
+	var net: Variant = _NetStream()
+	if net != null and net.has_method("SendQuickSlotDelPacket"):
+		net.call("SendQuickSlotDelPacket", dwGlobalSlotIndex)
 
 
 # PythonPlayer.cpp:917 CPythonPlayer::RequestMoveGlobalQuickSlotToLocalQuickSlot
 func RequestMoveGlobalQuickSlotToLocalQuickSlot(dwGlobalSrcSlotIndex: int, dwLocalDstSlotIndex: int) -> void:
 	var dst := LocalQuickSlotIndexToGlobalQuickSlotIndex(dwLocalDstSlotIndex)
-	CPythonNetworkStream.Instance().SendQuickSlotMovePacket(dwGlobalSrcSlotIndex, dst)
+	var net: Variant = _NetStream()
+	if net != null and net.has_method("SendQuickSlotMovePacket"):
+		net.call("SendQuickSlotMovePacket", dwGlobalSrcSlotIndex, dst)
 
 
 # PythonPlayer.cpp:968 CPythonPlayer::RequestUseLocalQuickSlot
@@ -1335,14 +1383,14 @@ func RequestUseLocalQuickSlot(dwLocalSlotIndex: int) -> void:
 	var slot := GetLocalQuickSlot(dwLocalSlotIndex)
 	match int(slot[0]):
 		GameType.SLOT_TYPE_INVENTORY:
-			CPythonNetworkStream.Instance().SendItemUsePacket(
-				{"window_type": GameType.INVENTORY, "cell": int(slot[1])})
+			var net: Variant = _NetStream()
+			if net != null and net.has_method("SendItemUsePacket"):
+				net.call("SendItemUsePacket", {"window_type": GameType.INVENTORY, "cell": int(slot[1])})
 		GameType.SLOT_TYPE_SKILL:
 			ClickSkillSlot(int(slot[1]))
 		GameType.SLOT_TYPE_EMOTION:
 			if m_ppyGameWindow != null and m_ppyGameWindow.has_method("BINARY_ActEmotion"):
 				m_ppyGameWindow.call("BINARY_ActEmotion", int(slot[1]))
-
 func RemoveQuickSlotByValue(iType: int, iPosition: int) -> void:
 	for i in QUICKSLOT_MAX_NUM:
 		if int(m_aQuickSlot[i]["Type"]) == iType and int(m_aQuickSlot[i]["Position"]) == iPosition:
@@ -1533,7 +1581,7 @@ func OpenCharacterMenu(dwVictimActorID: int) -> void:
 	var pkInstMain: Variant = NEW_GetMainActorPtr()
 	if pkInstMain == null:
 		return
-	var pkInstTarget: Variant = CPythonCharacterManager.Instance().GetInstancePtr(dwVictimActorID)
+	var pkInstTarget: Variant = __GetInstancePtr(dwVictimActorID)
 	if pkInstTarget == null:
 		return
 	if not bool(pkInstTarget.call("IsPC")) and not bool(pkInstTarget.call("IsBuilding")):
@@ -2076,17 +2124,59 @@ func GetAuraRefineInfoLevel(bSlot: int) -> int:
 	return 0
 
 
+func SetAuraRefineWindowOpen(bType: int) -> void:
+	m_bAuraRefineWindowType = bType
+	m_bAuraRefineWindowOpen = bType != 3
+
+
+func SetAuraItemData(bSlotPos: int, item_data: Dictionary) -> void:
+	if bSlotPos < 0 or bSlotPos >= AURA_SLOT_MAX:
+		return
+	var entry := _MakeEmptyItem()
+	entry["vnum"] = int(item_data.get("vnum", 0))
+	entry["count"] = int(item_data.get("count", 0))
+	var socks: Array = item_data.get("alSockets", [])
+	for i in mini(socks.size(), ITEM_SOCKET_SLOT_MAX_NUM):
+		entry["alSockets"][i] = int(socks[i])
+	var attrs: Array = item_data.get("aAttr", [])
+	for i in mini(attrs.size(), ITEM_ATTRIBUTE_SLOT_MAX_NUM):
+		if attrs[i] is Dictionary:
+			entry["aAttr"][i] = {"bType": int(attrs[i].get("bType", 0)), "sValue": int(attrs[i].get("sValue", 0))}
+	m_aAuraItems[bSlotPos] = entry
+
+
+func DelAuraItemData(bSlotPos: int) -> void:
+	if bSlotPos < 0 or bSlotPos >= AURA_SLOT_MAX:
+		return
+	m_aAuraItems[bSlotPos] = _MakeEmptyItem()
+	m_aAuraActivatedSlots[bSlotPos] = GameType.NPOS()
+
+
+func SetAuraRefineInfo(bType: int, bLevel: int, bExpPct: int) -> void:
+	if bType >= 0 and bType < m_aAuraRefineInfoLevel.size():
+		m_aAuraRefineInfoLevel[bType] = bLevel
+	if bType >= 0 and bType < m_aAuraRefineInfoExpPct.size():
+		m_aAuraRefineInfoExpPct[bType] = bExpPct
+
+
 # --- Protected System & World Boss ----------------------------------------------------------
 
+# PythonPlayer.cpp:1887 CPythonPlayer::ActivateProtectedSystem
 func ActivateProtectedSystem(szPassword: String, bActivated: bool) -> void:
 	m_strProtectedPassword = szPassword
 	SetStatus(POINT_SECURED_STATE, 1 if bActivated else 0)
+	var rkNet := CPythonNetworkStream.Instance()
+	if rkNet != null:
+		rkNet.SendActivateProtectedSystem(szPassword, bActivated)
 
 
+# PythonPlayer.cpp:1892 CPythonPlayer::ChangeProtectedSystemPassword
 func ChangeProtectedSystemPassword(szPasswordNow: String, szPasswordNew: String) -> void:
 	if szPasswordNow == m_strProtectedPassword:
 		m_strProtectedPassword = szPasswordNew
-
+	var rkNet := CPythonNetworkStream.Instance()
+	if rkNet != null:
+		rkNet.SendChangeProtectedSystemPassword(szPasswordNow, szPasswordNew)
 
 func SetWorldBossEnable(bEnable: bool) -> void:
 	m_bWorldBossEnable = bEnable
@@ -2111,3 +2201,11 @@ func GetMyWorldBossRanking() -> int:
 		if str(m_vecWorldBossRanking[i].get("szPlayerName", "")) == m_stName:
 			return i
 	return -1
+
+
+func ClearWorldBossRanking() -> void:
+	m_vecWorldBossRanking.clear()
+
+
+func AddWorldBossRanking(row: Dictionary) -> void:
+	m_vecWorldBossRanking.append(row)

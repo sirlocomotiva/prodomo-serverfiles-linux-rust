@@ -4391,7 +4391,7 @@ impl GameState {
     /// arrow spend made.
     fn shoot_bow(&mut self, vid: Vid, target: u32) -> (Option<i64>, Vec<db::items::RowChange>) {
         let (job, group) = match self.bodies.get(&vid) {
-            Some(body) => (body.card.job, body.card.skill_group),
+            Some(body) => (body.card.folded_job(), body.card.skill_group),
             None => return (None, Vec::new()),
         };
         if job != JOB_ASSASSIN {
@@ -5276,6 +5276,17 @@ mod tests {
         let hp = world.npc_by_vid(ME).unwrap().hp;
         world.shoot(Vid::new(1), 0);
         assert_eq!(world.npc_by_vid(ME).unwrap().hp, hp);
+        // Race 5 (`RaceToJob` folds it to the assassin) shoots like job 1: the spend
+        // proves the gate passed.
+        world.bodies.get_mut(&Vid::new(1)).unwrap().card.job = 5;
+        world.fly_target(Vid::new(1), true, ME, 0, 0);
+        let answer = world.shoot(Vid::new(1), 0);
+        assert_eq!(
+            answer.spent,
+            vec![db::items::RowChange::Count { id: 12, count: 8 }],
+            "race 5 spends the arrow"
+        );
+        let hp = world.npc_by_vid(ME).unwrap().hp;
         // An assassin with no bow refuses too.
         world.bodies.get_mut(&Vid::new(1)).unwrap().card.job = JOB_ASSASSIN;
         let held = world
@@ -5490,6 +5501,101 @@ mod tests {
         let hp = world.npc_by_vid(ME).unwrap().hp;
         world.shoot(Vid::new(1), 47);
         assert_eq!(world.npc_by_vid(ME).unwrap().hp, hp);
+    }
+    /// A bow and arrows `use_item`-equipped from the bag spend on vnum 47
+    /// (`KWANKYEOK`): the live 3c path equips by use, not by direct placement.
+    #[test]
+    fn a_use_equipped_bow_spends_its_arrow_on_47() {
+        use common::item_slots::{EWindows, INVENTORY_MAX_NUM};
+        use gamedata::item_kind::WEAPON_ARROW;
+        use protocol::item_pos::ItemPos;
+        use world::item::Item;
+
+        let clock = TestClock::default();
+        clock.set(T0);
+        let npc = a_fighter(ME, 101, BATTLE_TYPE_MELEE, (175, 2000), 0, SPOT, 10_000);
+        let mut world = stand_field(&clock, vec![npc], open_cells(), true).with_pc_skills(dumps());
+        let bow_vnum = world
+            .protos
+            .rows()
+            .iter()
+            .find(|proto| {
+                proto.item_type == gamedata::item_kind::ITEM_WEAPON
+                    && proto.sub_type == gamedata::item_kind::WEAPON_BOW
+            })
+            .unwrap()
+            .vnum;
+        let arrow_vnum = world
+            .protos
+            .rows()
+            .iter()
+            .find(|proto| {
+                proto.item_type == gamedata::item_kind::ITEM_WEAPON
+                    && proto.sub_type == WEAPON_ARROW
+            })
+            .unwrap()
+            .vnum;
+        let mut bow = Item::new(11, bow_vnum);
+        bow.set_size(1).unwrap();
+        let mut arrow = Item::new(12, arrow_vnum);
+        arrow.set_size(1).unwrap();
+        arrow.count = 10;
+        let items = [
+            (ItemPos::new(EWindows::Inventory as u8, 0), bow),
+            (ItemPos::new(EWindows::Inventory as u8, 1), arrow),
+        ];
+        let (mut inbox, _shown) = enter_seeing_with(&mut world, PLACE, 1, NEAR, 12_345, &items);
+        world
+            .characters
+            .find_by_vid_mut(Vid::new(1))
+            .unwrap()
+            .items_and_points_mut()
+            .1
+            .unwrap()
+            .set_race(1);
+        world.bodies.get_mut(&Vid::new(1)).unwrap().card.job = JOB_ASSASSIN;
+        world.bodies.get_mut(&Vid::new(1)).unwrap().card.skill_group = 2;
+        world.process_pulse(P0);
+        std::iter::from_fn(|| inbox.try_recv().ok()).for_each(drop);
+        world.set_pc_skill_level(1, 47, 1);
+        let mover = world.own_mover(Vid::new(1)).expect("the body stands");
+        let account = crate::game_loop_messages::QuestAccount::default();
+        world
+            .use_item(
+                Vid::new(1),
+                ItemPos::new(EWindows::Inventory as u8, 0),
+                mover,
+                &account,
+            )
+            .expect("the bow wears");
+        let mover = world.own_mover(Vid::new(1)).expect("the body stands");
+        world
+            .use_item(
+                Vid::new(1),
+                ItemPos::new(EWindows::Inventory as u8, 1),
+                mover,
+                &account,
+            )
+            .expect("the arrows wear");
+        let arrow_cell = INVENTORY_MAX_NUM + EWearPositions::Arrow as u16;
+        let worn = world
+            .characters
+            .find_by_vid(Vid::new(1))
+            .unwrap()
+            .items()
+            .item_at(ItemPos::new(EWindows::Inventory as u8, arrow_cell))
+            .expect("the arrows sit in wear")
+            .clone();
+        assert_eq!(worn.count, 10);
+        world.dice = world::character::Pcg32::new(7, 0);
+        assert!(world.use_skill(Vid::new(1), 47, ME));
+        world.fly_target(Vid::new(1), true, ME, 0, 0);
+        let answer = world.shoot(Vid::new(1), 47);
+        assert_eq!(
+            answer.spent,
+            vec![db::items::RowChange::Count { id: 12, count: 9 }],
+            "the use-equipped arrows spend"
+        );
     }
 
     /// Vnum 20 (`GEOMPUNG`) is a SPLASH MELEE row: one `CG_SHOOT` hits the centred

@@ -279,6 +279,13 @@ pub const HEADER_CG_PRIVATE_SHOP: CgHeader = CgHeader(0xec);
 /// `HEADER_CG_CHANGE_LANGUAGE` from the legacy client protocol tables.
 pub const HEADER_CG_CHANGE_LANGUAGE: CgHeader = CgHeader(0xee);
 
+/// The Reference client's `HEADER_CG_CHANGE_LANGUAGE` (`client/.../Packet.h:91`): 245,
+/// where the legacy server listens on 238 (`G/packet.h:90`). The client and server
+/// headers never met in legacy, so a language change from the Reference client never
+/// reached `CInputMain::ChangeLanguage` (a Defect); the Rewrite accepts both bytes
+/// (ledger 754).
+pub const HEADER_CG_CHANGE_LANGUAGE_ALIAS: CgHeader = CgHeader(0xf5);
+
 /// `HEADER_CG_WHISPER_DETAILS` from the legacy client protocol tables.
 pub const HEADER_CG_WHISPER_DETAILS: CgHeader = CgHeader(0xef);
 
@@ -913,6 +920,13 @@ pub const LEGACY_CG_PACKET_INVENTORY: &[LegacyCgPacket] = &[
         registration: CgPacketRegistration::Registered,
     },
     LegacyCgPacket {
+        header: HEADER_CG_CHANGE_LANGUAGE_ALIAS,
+        legacy_name: "ChangeLanguage",
+        cpp_type: Some("TPacketChangeLanguage"),
+        base_size: 2,
+        registration: CgPacketRegistration::Registered,
+    },
+    LegacyCgPacket {
         header: HEADER_CG_GAYA_SYSTEM,
         legacy_name: "GayaSystemSend",
         cpp_type: Some("TPacketCGGayaSystem"),
@@ -1132,7 +1146,7 @@ mod tests {
 
     #[test]
     fn every_resolvable_inventory_header_is_unique_and_nonzero() {
-        assert_eq!(LEGACY_CG_PACKET_INVENTORY.len(), 94);
+        assert_eq!(LEGACY_CG_PACKET_INVENTORY.len(), 95);
         assert_eq!(
             LEGACY_CG_PACKET_INVENTORY
                 .iter()
@@ -1164,6 +1178,6 @@ mod tests {
                 Some(entry.base_size)
             );
         }
-        assert_eq!(headers.len(), 92);
+        assert_eq!(headers.len(), 93);
     }
 }

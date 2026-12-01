@@ -1049,11 +1049,11 @@ func OnPressEscapeKey():
 
 # uiprivateshopsearch.py:2281 PrivateShopSeachWindow.OnUpdate
 func OnUpdate():
-	if (app.GetGlobalTimeStamp() - self.lastSearchClickTime) > CLICK_LIMIT_TIME and self.searchButton.IsDisable() == false:
+	if (app.GetGlobalTimeStamp() - self.lastSearchClickTime) > CLICK_LIMIT_TIME and not bool(self.searchButton.IsDisable()):
 		self.searchButton.Enable()
 		self.searchButton.SetUp()
 
-	if (app.GetGlobalTimeStamp() - self.lastBuyClickTime) > CLICK_LIMIT_TIME and self.buyButton.IsDisable() == false and self.mode == privateShop.MODE_TRADE:
+	if (app.GetGlobalTimeStamp() - self.lastBuyClickTime) > CLICK_LIMIT_TIME and not bool(self.buyButton.IsDisable()) and self.mode == privateShop.MODE_TRADE:
 		self.buyButton.Enable()
 		self.buyButton.SetUp()
 
@@ -1568,7 +1568,7 @@ func OnContactSeller(sellerName):
 
 # uiprivateshopsearch.py:2791 PrivateShopSeachWindow.OnSearchSeller
 func OnSearchSeller(sellerName):
-	if self.searchButton.IsDisable() == false:
+	if not bool(self.searchButton.IsDisable()):
 		return
 	self.ClearFilter()
 	self.SetPlayerSearchMode()

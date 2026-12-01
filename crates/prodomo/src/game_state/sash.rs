@@ -28,9 +28,12 @@
 //! so the chat keys go out raw.
 //!
 //! The landed add answers `ADDED` with the window flag, the added item's grade price, the
-//! slot (1370's low byte under the custom inventory: `CheckEmptyMaterialSlot`'s
-//! `CUSTOM_INVENTORY_SLOT_END` truncates to a `BYTE`, so the client hears 90 — pinned as a
-//! Quirk), the named position, and the combine result. The result is
+//! slot, the named position, and the combine result. Legacy sends the slot only without
+//! the custom inventory; with it, the `#ifdef` arm writes `CUSTOM_INVENTORY_SLOT_END`
+//! (1370) into the `BYTE`, so the client hears 90 (`:10200-10204`) — which its own
+//! `AddMaterial` ignores (`bPos >= SASH_WINDOW_MAX_MATERIALS`), so the refine button's
+//! `GetAttachedItem(1)` guard never passes and a sash can never be refined from the
+//! window. That is a Defect, fixed by sending the slot (ADR-0008).
 //! `GetSashCombineResult` (`:10039-10103`): a combination of two grade-4 sashes keeps the
 //! vnum and widens the absorption by 5 up to 25; a lower combination steps the vnum up by
 //! one when the proto table holds it (else it stays) and sets the grade's absorption — 5,
@@ -64,8 +67,7 @@
 //! `G/` = `server/server/game/`, `C/` = `server/server/common/`.
 
 use common::item_slots::{
-    EWindows, BELT_INVENTORY_SLOT_END, BELT_INVENTORY_SLOT_START, CUSTOM_INVENTORY_SLOT_END,
-    INVENTORY_AND_EQUIP_SLOT_MAX,
+    EWindows, BELT_INVENTORY_SLOT_END, BELT_INVENTORY_SLOT_START, INVENTORY_AND_EQUIP_SLOT_MAX,
 };
 use common::vid::Vid;
 use gamedata::item_kind::{
@@ -134,9 +136,6 @@ pub const SASH_COMBINE_GRADE_4: i32 = 30;
 /// `SE_EFFECT_SASH_SUCCEDED` (`C/length.h:879`): the combine success's effect.
 pub const SE_EFFECT_SASH_SUCCEDED: u8 = 25;
 
-/// The `ADDED` record's `bPos` under the custom inventory: legacy writes
-/// `CUSTOM_INVENTORY_SLOT_END` (1370) into a `BYTE`, so the client hears 90.
-pub const SASH_ADDED_POS_QUIRK: u8 = (CUSTOM_INVENTORY_SLOT_END & 0xff) as u8;
 /// The empty-slot report `CheckEmptyMaterialSlot` cannot return: `bPos` 255 is the client's
 /// "first free slot" spell, matching the wire legacy's `BYTE` reads.
 pub const SASH_ANY_SLOT: u8 = 255;
@@ -369,7 +368,7 @@ impl GameState {
             SASH_SUBHEADER_GC_ADDED,
             combination,
             sash_combine_price(grade),
-            SASH_ADDED_POS_QUIRK,
+            u8::try_from(slot).unwrap_or(u8::MAX),
             protocol::cg_sash::ItemPos::new(at.window_type, at.cell),
             vnum,
             min,

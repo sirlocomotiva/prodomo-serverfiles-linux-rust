@@ -1512,6 +1512,8 @@ func OpenCharacterWindowQuestPage():
 
 # interfacemodule.py:1257 Interface.OpenQuestWindow
 func OpenQuestWindow(skin, idx):
+	if OS.get_environment("PRODOMO_W2B_TRAP") == "1":
+		print("W2BTRAP open_quest skin=%s idx=%s keys=%s" % [str(skin), str(idx), str(self.wndQuestWindow.keys())])
 	var wnds = []
 	var q = uiQuest.QuestDialog.new(skin, idx)
 	q.SetWindowName("QuestWindow" + str(idx))
@@ -1526,6 +1528,8 @@ func OpenQuestWindow(skin, idx):
 	q.AddOnCloseEvent(func(): return self.RemoveQuestDialog(_quest_key))
 	self.wndQuestWindow[_quest_key] = q
 	self.wndQuestWindowNewKey = self.wndQuestWindowNewKey + 1
+	if OS.get_environment("PRODOMO_W2B_TRAP") == "1":
+		print("W2BTRAP open_quest_done keys=%s" % str(self.wndQuestWindow.keys()))
 
 
 # interfacemodule.py:1281 Interface.RemoveQuestDialog
@@ -1610,6 +1614,8 @@ func AskSafeboxPassword():
 	self.dlgPassword.SetTitle(localeInfo.Get("PASSWORD_TITLE"))
 	self.dlgPassword.SetSendMessage("/safebox_password ")
 	self.dlgPassword.ShowDialog()
+	if OS.get_environment("PRODOMO_W2B_TRAP") == "1":
+		print("W2BTRAP ask_safebox shown=%s" % str(self.dlgPassword.IsShow()))
 
 
 # interfacemodule.py:1346 Interface.OpenSafeboxWindow
@@ -2622,7 +2628,7 @@ func CloseEquipmentDialog(vid):
 # interfacemodule.py:2196 Interface.BINARY_ClearQuest
 func BINARY_ClearQuest(index):
 	var btn = self.__FindQuestButton(index)
-	if 0 != btn:
+	if not UiUtil.eq(0, btn):
 		self.__DestroyQuestButton(btn)
 
 
@@ -2635,7 +2641,7 @@ func RecvQuest(index, name):
 func BINARY_RecvQuest(index, name, iconType, iconName):
 	var buttonImageFileName
 	var btn = self.__FindQuestButton(index)
-	if 0 != btn:
+	if not UiUtil.eq(0, btn):
 		self.__DestroyQuestButton(btn)
 	btn = uiWhisper.WhisperButton.new()
 	if "item"==iconType:
@@ -2770,7 +2776,7 @@ func RegisterTemporaryWhisperDialog(name):
 	if not self.dlgWhisperWithoutTarget:
 		return
 	var btn = self.__FindWhisperButton(name)
-	if 0 != btn:
+	if not UiUtil.eq(0, btn):
 		self.__DestroyWhisperButton(btn)
 	elif self.whisperDialogDict.has(name):
 		oldDialog = self.whisperDialogDict[name]
@@ -2789,7 +2795,7 @@ func RecieveWhisperDetails(name, country):
 		self.whisperDialogDict[name].SetCountryFlag(country)
 	else:
 		btn = self.__FindWhisperButton(name)
-		if btn != 0:
+		if not UiUtil.eq(0, btn):
 			btn.countryID = country
 
 
@@ -2804,7 +2810,7 @@ func OpenWhisperDialog(name):
 		dlg.Show()
 		self.__CheckGameMaster(name)
 		btn = self.__FindWhisperButton(name)
-		if 0 != btn:
+		if not UiUtil.eq(0, btn):
 			self.__DestroyWhisperButton(btn)
 
 
@@ -2814,7 +2820,7 @@ func RecvWhisper(name):
 	var dlg
 	if not self.whisperDialogDict.has(name):
 		btn = self.__FindWhisperButton(name)
-		if 0 == btn:
+		if UiUtil.eq(0, btn):
 			btn = self.__MakeWhisperButton(name)
 			btn.Flash()
 			chat.AppendChat(chat.CHAT_TYPE_NOTICE, localeInfo.Get("RECEIVE_MESSAGE") % [name])

@@ -397,7 +397,7 @@ func _test_chat_whisper_packets() -> void:
 	var chat := _double("CPythonChat", ["AppendChat"])
 	var player := _double("CPythonPlayer", ["SetStatus", "SetGold"])
 	var s := _stream()
-	var w := _wnd(s, ["BINARY_SetTipMessage", "OnRecvWhisper", "BINARY_OnRecvWhisperDetails", "OnPickMoney", "RefreshStatus"])
+	var w := _wnd(s, ["BINARY_SetTipMessage", "OnRecvWhisper", "BINARY_RecieveWhisperDetails", "OnPickMoney", "RefreshStatus"])
 
 	var msg := _bytes("hello world")
 	msg.append(0)
@@ -408,7 +408,7 @@ func _test_chat_whisper_packets() -> void:
 	var goldChg := _rec("TPacketGCGoldChange", {"header": Packet.HEADER_GC_CHARACTER_GOLD_CHANGE, "dwVID": 42, "amount": 100, "value": 500})
 	_check(_game(s, chatPkt + whPkt + whDet + ptChg + goldChg) == 0, "chat/whisper/point/gold packets consumed")
 	_check(_calls(chat, "AppendChat").size() == 1, "AppendChat called")
-	_check(_calls(w, "OnRecvWhisper").size() == 1 and _calls(w, "BINARY_OnRecvWhisperDetails").size() == 1, "whisper callbacks")
+	_check(_calls(w, "OnRecvWhisper").size() == 1 and _calls(w, "BINARY_RecieveWhisperDetails").size() == 1, "whisper callbacks")
 	_check(_calls(player, "SetStatus").size() == 1 and _calls(player, "SetGold").size() == 1, "player status + gold updated")
 
 	_clear_send(s)
@@ -506,7 +506,7 @@ func _test_quest_event_dungeon_packets() -> void:
 	_double("CPythonCharacterManager", ["GetInstancePtr", "GetMainInstancePtr"], {"GetInstancePtr": inst, "GetMainInstancePtr": inst})
 	var quest := _double("CPythonQuest", ["IsQuest", "MakeQuest", "SetQuestTitle", "DeleteQuestInstance"])
 	var evMgr := _double("CPythonEventManager", ["RegisterEventSetFromString", "SetVisibleLineCount"], {"RegisterEventSetFromString": 5})
-	var minimap := _double("CPythonMiniMap", ["SetDungeonDestinationPosition", "RegisterAtlasWindowNPC", "RegisterGuildArea", "CreateTarget", "RegisterTarget", "UpdateTarget", "DeleteTarget"])
+	var minimap := _double("CPythonMiniMap", ["SetDungeonDestinationPosition", "ClearAtlasMarkInfo", "RegisterAtlasMark", "RegisterGuildArea", "CreateTarget", "UpdateTarget", "DeleteTarget"])
 	var appDbl := _double("CPythonApplication", ["SetServerTime"])
 	var s := _stream()
 	var w := _wnd(s, ["RefreshQuest", "OpenQuestWindow", "BINARY_OnQuestConfirm", "RefreshCharacter", "OpenRefineDialog", "BINARY_NEW_AddAffect", "BINARY_NEW_RemoveAffect", "BINARY_OpenEquipmentDialog", "RefreshLoverInfo", "UpdateLoverInfo"])
@@ -550,7 +550,7 @@ func _test_prodomo_systems_packets() -> void:
 	var inst := _make(["CanAct"], {"CanAct": true})
 	_double("CPythonCharacterManager", ["GetMainInstancePtr"], {"GetMainInstancePtr": inst})
 	var s := _stream()
-	var w := _wnd(s, ["ActSash", "BINARY_CUBE_RENEWAL_OPEN", "ActChangeLook", "BINARY_OpenDragonSoulAttrChangeWindow", "BINARY_DragonSoulAttrChangeResult", "CloseAuraWindow", "BINARY_RefineElement", "BINARY_DailyGift", "RefreshBiologistWindow", "BINARY_PremiumPlayersOpen", "BINARY_ReloadLanguage", "RefreshSwitchbotWindow", "BINARY_OpenInGameEvent", "BINARY_EventReload", "BINARY_EventKWScore", "BINARY_WorldBoss"])
+	var w := _wnd(s, ["ActSash", "BINARY_CUBE_RENEWAL_OPEN", "ActChangeLook", "OpenDragonSoulAttrChange", "DS_PLUS_ChangeAttr_Success", "AuraWindowClose", "BINARY_RefineElementProcess", "BINARY_ClearDailyGift", "BINARY_DailyGiftCash", "BINARY_RecieveDailyGift", "BINARY_RecvBiologistOpenPacket", "BINARY_RecvBiologistSelectivePacket", "BINARY_RecvPremiumPlayersOpenPacket", "BINARY_ReloadLanguage", "RefreshSwitchbotWindow", "BINARY_OpenInGameEvent", "BINARY_EventReload", "BINARY_KingdomWarScore", "WorldBossProcess"])
 
 	var pSash := _rec("TPacketSash", {"header": Packet.HEADER_GC_SASH, "subheader": 0})
 	var pCube := _rec("TPacketGCCubeRenewalReceive", {"header": Packet.HEADER_GC_CUBE_RENEWAL, "subheader": 1}) + _rec("TPacketGCCubeRenewalReceive", {"header": Packet.HEADER_GC_CUBE_RENEWAL, "subheader": 2}) + _rec("TPacketGCCubeRenewalReceive", {"header": Packet.HEADER_GC_CUBE_RENEWAL, "subheader": 3}) + _rec("TPacketGCCubeRenewalReceive", {"header": Packet.HEADER_GC_CUBE_RENEWAL, "subheader": 0})
@@ -570,10 +570,10 @@ func _test_prodomo_systems_packets() -> void:
 	var pEvRel := _rec("TPacketGCEventReload", {"bHeader": Packet.HEADER_GC_EVENT_RELOAD})
 	var pEvKw := _rec("TPacketGCEventKWScore", {"bHeader": Packet.HEADER_GC_EVENT_KW_SCORE, "wKingdomScores": [1, 2, 3]})
 	var pSha := _rec("TPacketGCShamanUseSkill", {"bHeader": Packet.HEADER_GC_AUTO_SHAMAN_SKILL, "dwVnum": 94, "dwVid": 42, "dwLevel": 20})
-	var pWb := _rec("TPacketGCWorldBoss", {"bHeader": Packet.HEADER_GC_WORLD_BOSS, "wSize": Packet.SizeOf("TPacketGCWorldBoss"), "bSubHeader": 0})
+	var pWb := _rec("TPacketGCWorldBoss", {"bHeader": Packet.HEADER_GC_WORLD_BOSS, "wSize": Packet.SizeOf("TPacketGCWorldBoss") + Packet.SizeOf("TPacketGCWorldBossProcess"), "bSubHeader": 0}) + _rec("TPacketGCWorldBossProcess", {})
 	var pUnk := _rec("TPacketGCUnk213", {"bHeader": Packet.HEADER_GC_UNK_213})
 	_check(_game(s, pSash + pCube + pCl + pDsOpen + pDsRes + pAura + pRefEl + pDaily + pBio + pPrem + pLang + pPShop + pSw + pEvInfo + pEvRel + pEvKw + pSha + pWb + pUnk) == 0, "all prodomo system packets consumed")
-	_check(s.GetLanguage() == 4 and _calls(w, "BINARY_WorldBoss").size() == 1, "language + world boss callbacks")
+	_check(s.GetLanguage() == 4 and _calls(w, "WorldBossProcess").size() == 1, "language + world boss callbacks")
 
 	_clear_send(s)
 	_check(s.SendGayaCraft(0) and s.SendGayaMarket(0) and s.SendGayaRefresh(), "gaya sends")

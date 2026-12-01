@@ -313,7 +313,10 @@ static func Render() -> void:
 
 # PythonItemModule.cpp:498 itemUpdate: IAbstractApplication::GetMousePosition.
 static func Update() -> void:
-	var kPos: Array = CPythonApplication.Instance().GetMousePosition()
+	var rkApp := CPythonApplication.Instance()
+	if rkApp == null:
+		return
+	var kPos: Array = rkApp.GetMousePosition()
 	CPythonItem.Instance().Update(Vector2i(int(kPos[0]), int(kPos[1])))
 
 

@@ -171,13 +171,16 @@ func __RegisterChatColorDict():
 
 # uichat.py:669 Destroy
 func Destroy():
+	Hide()
 	if chatInputSet != null:
 		chatInputSet.Destroy()
 		chatInputSet = null
 	btnSendWhisper = null
 	btnChatLog = null
 	btnChatSizing = null
-
+	if hWnd != null:
+		wndMgr.Destroy(hWnd)
+		hWnd = null
 
 # uichat.py:679 OpenChat
 func OpenChat():
@@ -298,6 +301,8 @@ func Refresh():
 
 # uichat.py:772 RefreshBoardEditState
 func RefreshBoardEditState():
+	if btnChatSizing == null:
+		return
 	var r = GetRect()
 	var x = r[0]
 	var y = r[1]
@@ -327,6 +332,8 @@ func RefreshBoardEditState():
 
 # uichat.py:795 RefreshBoardViewState
 func RefreshBoardViewState():
+	if btnChatSizing == null:
+		return
 	var r = GetRect()
 	var x = r[0]
 	var y = r[1]
@@ -384,9 +391,10 @@ func OnRender():
 
 # uichat.py:847 OnTop
 func OnTop():
-	btnChatSizing.SetTop()
-	scrollBar.SetTop()
-
+	if btnChatSizing != null:
+		btnChatSizing.SetTop()
+	if scrollBar != null:
+		scrollBar.SetTop()
 
 # uichat.py:851 OnScroll
 func OnScroll():

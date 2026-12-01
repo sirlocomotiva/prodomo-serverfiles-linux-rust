@@ -1,0 +1,99 @@
+# Wave-2A live map (GREEN run — solo, single client, PM2V1, server 31101/31103)
+# Suite: godot_client/tests/test_live_net_phases_and_intro.gd (66 [PASS], RESULT: 0 failed)
+# Format: parity-row-id -> exact _check label [role]; single role here ([solo])
+# Labels proving NO parity row (pure setup/scaffold: boot, teardown, singleton/scene registration) use (setup).
+# Rerun: Godot --headless --path godot_client --script res://tests/test_live_net_phases_and_intro.gd with
+#   PRODOMO_LIVE_HOST=127.0.0.1 PRODOMO_LIVE_AUTH_PORT=31101 PRODOMO_LIVE_CHANNEL_PORT=31103
+#   PRODOMO_LIVE_LOGIN=w2amain PRODOMO_LIVE_PASSWORD=ProdomoLive1234 PRODOMO_LIVE_CHAR=W2aHero
+#   against a prodomo server on prodomo_test_w2a_lang; requires fresh char state first
+#   (DELETE FROM item WHERE owner_id = 1; UPDATE player SET secured = 0, secured_password = 999999 WHERE id = 1),
+#   since prior-run items occupy inventory slots and the password-change step persists.
+
+## Step 0 suite boot/teardown scaffold
+(setup) -> "bootstrap: _ObservingNetworkStream registered as CPythonNetworkStream singleton" [solo]
+(setup) -> "bootstrap: scenes/main.tscn loads as PackedScene" [solo]
+(setup) -> "bootstrap: main.tscn boots CPythonApplication and MainStream" [solo]
+(setup) -> "bootstrap: LogoWindow progresses automatically to LoginWindow" [solo]
+(setup) -> "teardown: main.tscn cleans up CPythonApplication and MainStream" [solo]
+# tally: 5 solo = 5
+
+## Step 1 ConnectTCP/HandShake/LoginPhase [1/6]
+mod.net.ConnectTCP -> "mod.net.ConnectTCP: connects directly to channel port into HandShake phase" [solo]
+recv.handshake.ping -> "recv.handshake.ping: real server HEADER_GC_PING handled in HandShakePhase" [solo]
+recv.login.login_failure -> "recv.login.login_failure: channel LoginPhase received HEADER_GC_LOGIN_FAILURE over PM2V1" [solo]
+recv.login.ping -> "recv.login.ping: real server HEADER_GC_PING handled in LoginPhase" [solo]
+# tally: 4 solo = 4
+
+## Step 2 Intro Login/Select [2/6]
+ui.intrologin.LoginWindow -> "intro LoginWindow: wrong password shows LOGIN_FAILURE_WRONG_PASSWORD popup" [solo]
+ui.introempire.SelectEmpireWindow -> "intro LoginWindow: valid login reaches Empire/Select over PM2V1" [solo]
+ui.introselect.SelectCharacterWindow -> "intro SelectCharacterWindow: active on PM2V1 in Select phase" [solo]
+recv.select.ping -> "recv.select.ping: real server HEADER_GC_PING handled in SelectPhase" [solo]
+recv.select.handshake_ok -> "recv.select.handshake_ok: real server HEADER_GC_HANDSHAKE_OK handled in SelectPhase" [solo]
+recv.select.player_create_failure -> "recv.select.player_create_failure: duplicate name triggers HEADER_GC_PLAYER_CREATE_FAILURE" [solo]
+ui.uicommon.InputPinCodeDialog -> "intro Select: Delete button opens InputPrivateCode dialog" [solo]
+recv.select.player_delete_wrong_social_id -> "recv.select.player_delete_wrong_social_id: wrong delete code triggers HEADER_GC_PLAYER_DELETE_WRONG_SOCIAL_ID" [solo]
+# tally: 8 solo = 8
+
+## Step 3 Game phase packets, items, walk mode, gold, protected system, emoticon, language, inventory expansion [3/6]
+ui.game.GameWindow -> "intro -> GameWindow: entered live Game phase (VID=1 level=40)" [solo]
+recv.loading.character_update -> "recv.loading.character_update: enter_game_burst ReviveInvisible update received in Loading phase" [solo]
+recv.game.channel / mod.net.GetChannelNumber -> "recv.game.channel & mod.net.GetChannelNumber: channel 1 received via HEADER_GC_CHANNEL" [solo]
+recv.game.time -> "recv.game.time: server timestamp received via HEADER_GC_TIME (t=1796066227)" [solo]
+recv.game.npc_position -> "recv.game.npc_position: Map 1 NPC list dispatched via GamePhase::RecvNPCList" [solo]
+recv.game.land_list -> "recv.game.land_list: Map 1 guild lands registered via HEADER_GC_LAND_LIST (areas=18)" [solo]
+mod.net.GetLoginID -> "mod.net.GetLoginID: matches active account 'w2amain'" [solo]
+recv.game.ping -> "recv.game.ping: real server HEADER_GC_PING handled in GamePhase" [solo]
+recv.game.handshake -> "recv.game.handshake: real server HEADER_GC_HANDSHAKE handled in GamePhase" [solo]
+recv.game.handshake_ok -> "recv.game.handshake_ok: real server HEADER_GC_HANDSHAKE_OK handled in GamePhase" [solo]
+recv.game.item_set2 -> "recv.game.item_set2: /item 27001 5 populates inventory slot 0 via HEADER_GC_ITEM_SET2" [solo]
+recv.game.item_update -> "recv.game.item_update: merging stack slot 1 -> 0 updates count to 6 via HEADER_GC_ITEM_UPDATE" [solo]
+recv.game.sepcial_effect -> "recv.game.sepcial_effect: /effect 1 triggers HEADER_GC_SEPCIAL_EFFECT" [solo]
+recv.game.walk_mode -> "recv.game.walk_mode: /set_walk_mode switches main actor to walk mode (m_isRunMode=false)" [solo]
+recv.game.walk_mode -> "recv.game.walk_mode: /set_run_mode switches main actor back to run mode (m_isRunMode=true)" [solo]
+recv.game.character_gold -> "recv.game.character_gold: /advance W2aHero 40 emits HEADER_GC_CHARACTER_GOLD in GamePhase (level=40)" [solo]
+mod.player.constants -> "protected system: CPythonPlayer.POINT_SECURED_STATE == 208" [solo]
+send.SendActivateProtectedSystem -> "send.SendActivateProtectedSystem: sends CG_INVENTORY_PROTECTED activate with default password" [solo]
+send.SendActivateProtectedSystem -> "send.SendActivateProtectedSystem: server confirmed POINT_SECURED_STATE(208)=1 & player.IsSecured()" [solo]
+send.SendChangeProtectedSystemPassword -> "send.SendChangeProtectedSystemPassword: sends CG_INVENTORY_PROTECTED password change" [solo]
+send.SendChangeProtectedSystemPassword -> "send.SendChangeProtectedSystemPassword: server confirmed POINT_SECURED_PASSWORD(209)=123456" [solo]
+send.SendActivateProtectedSystem -> "send.SendActivateProtectedSystem: unlock with new password restores POINT_SECURED_STATE(208)=0 & not player.IsSecured()" [solo]
+mod.net.RegisterEmoticonString -> "mod.net.RegisterEmoticonString: registered '(emoticon_0)' at index 0" [solo]
+mod.net.SendEmoticon -> "mod.net.SendEmoticon: live server chat echo parsed back into main_inst.SetEmoticon(0)" [solo]
+send.SendChangeLanguagePacket -> "send.SendChangeLanguagePacket: Packet.HEADER_CG_CHANGE_LANGUAGE == 245" [solo]
+send.SendChangeLanguagePacket / mod.net.SendChangeLanguagePacket / recv.game.request_change_language -> "send.SendChangeLanguagePacket & mod.net.SendChangeLanguagePacket & recv.game.request_change_language: language switched to 2" [solo]
+mod.net.Envanter_genislet -> "mod.net.Envanter_genislet: _ENVANTER_BLACK == Packet.ENVANTER_BLACK (226)" [solo]
+mod.net.Envanter_genislet -> "mod.net.Envanter_genislet: 0-key knock opens ExInvenItemUseMsg shortfall PopupDialog" [solo]
+mod.net.Envanter_genislet -> "mod.net.Envanter_genislet: /item 72319 5 granted Inventory Expansion Keys (count=5)" [solo]
+mod.net.Envanter_genislet -> "mod.net.Envanter_genislet: server unlocked inventory row (POINT_INVEN 3 -> 4)" [solo]
+# tally: 30 solo = 30
+
+## Step 4 Local mod.net.* APIs & 49 constants [4/6]
+mod.net.LoadInsultList -> "mod.net.LoadInsultList: returns valid int status (1) cleanly" [solo]
+mod.net.IsInsultIn -> "mod.net.IsInsultIn: detects seeded insult and ignores clean text" [solo]
+mod.net.EnableChatInsultFilter / mod.net.IsChatInsultIn -> "mod.net.EnableChatInsultFilter & mod.net.IsChatInsultIn: toggle matches reference inverted filter semantics" [solo]
+mod.net.ToggleGameDebugInfo -> "mod.net.ToggleGameDebugInfo: toggles GameWindow.isShowDebugInfo (false -> true -> false)" [solo]
+mod.net.SetEmpireLanguageMode -> "mod.net.SetEmpireLanguageMode: toggles gs_bEmpireLanuageEnable false/true" [solo]
+mod.net.SetSkillGroupFake -> "mod.net.SetSkillGroupFake: updates and restores main actor skill group (0 -> 2 -> 0)" [solo]
+mod.net.SetMapIndex / mod.net.GetMapIndex -> "mod.net.SetMapIndex & mod.net.GetMapIndex: round-trips map index (41 -> 0)" [solo]
+mod.net.SetChannelNumber / mod.net.GetChannelNumber -> "mod.net.SetChannelNumber & mod.net.GetChannelNumber: round-trips channel number (4 -> 1)" [solo]
+mod.net.ConnectUDP -> "mod.net.ConnectUDP: configures CPythonNetworkDatagram UDP sender to 127.0.0.1:31103" [solo]
+mod.net.constants -> "mod.net.constants: all 49 net constants match reference values" [solo]
+# tally: 10 solo = 10
+
+## Step 5 Warp to Map 4 (no BGM), quickslot reload, ExitGame, Loading ping, LogOutGame [5/6]
+recv.game.warp -> "recv.game.warp: /warp 1355 49 triggered HEADER_GC_WARP" [solo]
+recv.loading.main_character2_empire / mod.net.StartingLoadingWarpingPhase / mod.net.Warp -> "recv.loading.main_character2_empire & mod.net.StartingLoadingWarpingPhase & mod.net.Warp: warp to no-BGM Map 4 received HEADER_GC_MAIN_CHARACTER2_EMPIRE and re-entered Game" [solo]
+recv.loading.quickslot_add -> "recv.loading.quickslot_add: persisted quickslot replayed in LoadingPhase on reconnect" [solo]
+mod.net.ExitGame -> "mod.net.ExitGame: /phase_select returned client cleanly to SelectCharacterWindow (phase=Select)" [solo]
+mod.net.StartingLoadingWarpingPhase -> "mod.net.StartingLoadingWarpingPhase: entered LoadingPhase directly from Select" [solo]
+recv.loading.ping -> "recv.loading.ping: real server HEADER_GC_PING handled in LoadingPhase" [solo]
+mod.net.LoadFinishWarpingPlayer -> "mod.net.LoadFinishWarpingPlayer: finished loading and re-entered GamePhase" [solo]
+mod.net.LogOutGame -> "mod.net.LogOutGame: /logout timed exit closed connection and returned to LoginWindow" [solo]
+# tally: 8 solo = 8
+
+## Step 6 Fallback ExitApplication verification [6/6]
+mod.net.ExitApplication -> "mod.net.ExitApplication: /quit timed exit emitted server 'quit' command -> PostQuitMessage(0)" [solo]
+# tally: 1 solo = 1
+
+# TOTAL: 66 lines (all [solo])

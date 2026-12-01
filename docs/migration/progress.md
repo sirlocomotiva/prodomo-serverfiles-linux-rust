@@ -6,28 +6,26 @@ file is rewritten after every section and goes into the section's commit.
 
 ## Where it stands
 
-- The last section is **ledger 753**. Packages A–D are closed; Package E (the owner's play test)
-  waits on the owner. **Package G** (the Godot client, ADR-0009, ADR-0010, ADR-0011) closed **G6**
-  (`engine.md`: 48 `ported`, 0 `partial`, 2 `unused`, 0 `missing`), proved all 4 **G4** exit
-  criteria live against the real Rust `prodomo` binary (`test_live_g45_gameplay.gd`), built and
-  ran full live single-client and 2-player E2E suites across all 5 **G5** system families
-  (`test_live_g5_systems.gd`, `test_live_g5_2p_social_commerce.gd`) in `tools/live_e2e_gate.sh`,
-  fixed 3 Rust server parity bugs surfaced by live play (`party.rs` `CParty::Destroy` disband
-  `GC_PARTY_REMOVE` + `[LS;922]`, `private_shop.rs` `CanHandleItem` build-panel gate, and
-  `cube.rs` `safebox_open` check instead of cached `storages.contains_key`), audited dead rows
-  against frozen `client/` and `server/` with positive/negative controls, and verified the
-  codesigned macOS `.app` bundle from `/tmp`. **0 `missing` rows** remain across all 2,436 Client
-  Parity rows (`engine.md` and `uiscript.md` 100% closed). Next: close remaining `partial` rows
-  in `net-recv.md`, `net-send.md`, `ui-modules.md`, and `modules.md`, and **G7** (the owner's
-  play test).
+- The last section is **ledger 754**. Packages A–D are closed; Package E (the owner's play test)
+  waits on the owner. **Package G** (the Godot client, ADR-0009, ADR-0010, ADR-0011) is **closed**:
+  Client Parity stands at 2,282 `ported`, 0 `partial`, 154 `unused`, 0 `missing`, of 2,436
+  (`net-recv.md` 135/33, `net-send.md` 141/6, `ui-modules.md` 379/50, `modules.md` 1,436/60,
+  `engine.md` 48/2, `uiscript.md` 143/3). The section proved the last mile live (new 1P/2P suites
+  `test_live_net_combat_social_guild.gd`, `test_live_net_phases_and_intro.gd`,
+  `test_live_net_prodomo_systems.gd` incl. the 21-run S6 two-client saga, v21 green both roles),
+  wire-audited every network row, fixed the CG 245 alias + shop `SET_ITEM`s + sash slot +
+  shop-search width skews, filed two deferred Rewrite bugs found live (post-warp HP transient,
+  client equip-window desync — NOT legacy Defects, no STATUS rows), and ran the full Godot, live
+  E2E, and Rust gates plus the macOS `.app` bundle. Next: fix the two deferred bugs (Rust
+  warp-HP scenario + snapshot fix; client equip notify), then **G7** (the owner's play test).
 - Godot client conventions: `godot_client/PORTING.md` (updated for ADR-0011 pure GDScript). Gates:
-  `tools/godot_gates.sh` (all 33 offline suites + script compile check + 0 unexpected `SCRIPT ERROR`
+  `tools/godot_gates.sh` (all 41 suites + script compile check + 0 unexpected `SCRIPT ERROR`
   gate) and `tools/live_e2e_gate.sh` (live Rust `prodomo` + scratch Postgres 18 + 7 headless Godot
   suites / 8 live clients: `test_net_intro`, `test_intro`, `test_live_e2e`,
   `test_live_g45_gameplay`, `test_live_g6_world3d`, `test_live_g5_systems`, and 2-player
   `test_live_g5_2p_social_commerce`) on the host (Godot 4.7.2 at `/Applications/Godot.app`).
-- Parity: 1,812 `ported`, 520 `unused`, 0 open, of 2,332 server rows (612 scenarios). Client
-  Parity: 760 `ported`, 1,532 `partial`, 144 `unused`, 0 `missing`, of 2,436.
+- Parity: 1,812 `ported`, 520 `unused`, 0 open, of 2,332 server rows (615 scenarios). Client
+  Parity: 2,282 `ported`, 0 `partial`, 154 `unused`, 0 `missing`, of 2,436. **Package G closed.**
 - `AGENTS.md` ("WORKSPACE") has the map of everything outside the crates; "TEST HYGIENE" has the
   rules a test and a session follow so nothing is left behind; "SCENARIO TIMING" has the rules
   that keep a scenario passing in a full run.
@@ -77,4 +75,4 @@ file is rewritten after every section and goes into the section's commit.
 
 ## Left running or uncommitted
 
-Nothing is left running. Ledger 753 is committed and pushed.
+Nothing is left running (`prodomo-pg18` stays up for the next session; the w2c/iso live servers and the gates container are stopped and removed). Ledger 754 is committed and pushed.

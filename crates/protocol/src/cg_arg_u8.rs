@@ -50,9 +50,9 @@
 //! "unset", and does not wrap it. All 256 values round-trip.
 
 use crate::cg_inventory::{
-    CgHeader, HEADER_CG_BIOLOGIST, HEADER_CG_CHANGE_LANGUAGE, HEADER_CG_DAILY_GIFT,
-    HEADER_CG_PREMIUM_PLAYERS, HEADER_CG_REFINE_ELEMENT, HEADER_CG_REQUEST_EVENT_DATA,
-    HEADER_CG_WORLD_BOSS,
+    CgHeader, HEADER_CG_BIOLOGIST, HEADER_CG_CHANGE_LANGUAGE, HEADER_CG_CHANGE_LANGUAGE_ALIAS,
+    HEADER_CG_DAILY_GIFT, HEADER_CG_PREMIUM_PLAYERS, HEADER_CG_REFINE_ELEMENT,
+    HEADER_CG_REQUEST_EVENT_DATA, HEADER_CG_WORLD_BOSS,
 };
 use crate::cg_wire::ClientFrame;
 
@@ -276,6 +276,31 @@ arg_u8_record!(
     CG_CHANGE_LANGUAGE_WIRE_SIZE, CG_CHANGE_LANGUAGE_PAYLOAD_SIZE,
     fields: { b_language ~ 0 }
 );
+
+impl CgChangeLanguage {
+    /// Decode a 238 or 245 frame: the Reference client sends 245
+    /// (`client/.../Packet.h:91`) where the legacy server listens on 238
+    /// (`G/packet.h:90`), and the Rewrite accepts both (ledger 754).
+    ///
+    /// # Errors
+    ///
+    /// As [`decode_frame`](Self::decode_frame), except both language bytes pass
+    /// the header check.
+    pub fn decode_frame_either(frame: &ClientFrame) -> Result<Self, CgArgU8Error> {
+        check_exact(frame.payload.len(), Self::PAYLOAD_SIZE)?;
+        if frame.header != Self::header().value()
+            && frame.header != HEADER_CG_CHANGE_LANGUAGE_ALIAS.value()
+        {
+            return Err(CgArgU8Error::InvalidHeader {
+                expected: Self::header().value(),
+                actual: frame.header,
+            });
+        }
+        Ok(Self {
+            b_language: frame.payload[0],
+        })
+    }
+}
 
 arg_u8_record!(
     /// The 2-byte `EventRequest` record: a header then an opaque calendar month.
@@ -675,6 +700,43 @@ mod tests {
                 actual: 0x11
             },
             "a payload byte cannot stand in for the header"
+        );
+    }
+
+    #[test]
+    fn the_language_decoder_takes_238_and_the_reference_245() {
+        for header in [0xee, 0xf5] {
+            let frame = ClientFrame {
+                header,
+                payload: vec![0x41],
+            };
+            assert_eq!(
+                CgChangeLanguage::decode_frame_either(&frame)
+                    .unwrap()
+                    .b_language,
+                0x41,
+                "header {header:#04x} decodes"
+            );
+        }
+        let bad = ClientFrame {
+            header: 0x41,
+            payload: vec![0xee],
+        };
+        assert_eq!(
+            CgChangeLanguage::decode_frame_either(&bad).unwrap_err(),
+            CgArgU8Error::InvalidHeader {
+                expected: 0xee,
+                actual: 0x41
+            },
+            "any other header is still rejected"
+        );
+        let short = ClientFrame {
+            header: 0xf5,
+            payload: Vec::new(),
+        };
+        assert!(
+            CgChangeLanguage::decode_frame_either(&short).is_err(),
+            "the alias frame still needs its payload byte"
         );
     }
 

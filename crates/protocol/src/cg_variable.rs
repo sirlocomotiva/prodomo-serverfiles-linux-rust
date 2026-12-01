@@ -256,10 +256,12 @@ const fn private_shop_constant_extra_wire_size(subheader: u8) -> usize {
         PRIVATE_SHOP_SUBHEADER_TITLE_CHANGE => 33,
         // `sizeof(TPacketCGPrivateShopSearch)`, `packet.h:1303-1307`.
         PRIVATE_SHOP_SUBHEADER_SEARCH => 85,
-        // `sizeof(TPacketCGPrivateShopSearchBuy)`, `packet.h:1316-1319`, which is
-        // `SELECTED_ITEM_MAX_NUM` (10, `length.h:140`) times an 18-byte
-        // `SPrivateShopSearchSelectedItem` (`packet.h:1309-1314`).
-        PRIVATE_SHOP_SUBHEADER_SEARCH_BUY => 180,
+        // The client's `SPacketCGPrivateShopSearchBuy`, fifteen 18-byte tables
+        // (`client/.../Packet.h:3653-3656`). The legacy server struct holds only ten
+        // (`packet.h:1316-1319`) and consumes 180, leaving 90 client bytes that its
+        // `bHeader == 0` skip swallows; the Rewrite has no zero skip, so it frames
+        // the whole 270 the client sends (`docs/PROTOCOL_NOTES.md`, search-buy width).
+        PRIVATE_SHOP_SUBHEADER_SEARCH_BUY => 270,
         // `CLOSE`, `PANEL_OPEN`, `PANEL_CLOSE`, `END`, `WITHDRAW`, `MODIFY`,
         // `WARP_REQUEST`, and `MARKET_ITEM_PRICE_DATA_REQUEST` all take no
         // `c_pData` at all. `STATE_UPDATE` is enumerated but has no dispatch
@@ -1490,7 +1492,7 @@ mod tests {
             (16, Some(2)),   // SLOT_UNLOCK_REQUEST: sizeof(WORD)
             (17, None),      // SEARCH_CLOSE
             (18, Some(85)),  // SEARCH
-            (19, Some(180)), // SEARCH_BUY: 10 * 18
+            (19, Some(270)), // SEARCH_BUY: 15 * 18, the client's whole struct
             (20, None),      // MARKET_ITEM_PRICE_DATA_REQUEST
             (21, Some(4)),   // MARKET_ITEM_PRICE_REQUEST
         ]

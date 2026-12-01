@@ -1,0 +1,154 @@
+# Wave-2C live map (GREEN run — C-1 host+peer, PM2V1 2P)
+# Suite: godot_client/tests/test_live_net_prodomo_systems.gd (15 steps: Biologist, PremiumPlayers, DailyGift, BattlePass, FishEvent, RefineElement, Attr67, DragonSoul, Gaya, Aura, Sash, ChangeLook, Event incl. WorldBoss, MyShop 14a/14b, KingdomWar)
+# Format: parity-row-id -> exact _check label (role in [brackets])
+# Labels with %d/%s format args keep the suite's format string (with verbs).
+# Labels proving NO parity row (pure setup/scaffold: seeds, spawns, drains, reconnects, teardown) use `(setup)`.
+
+## Boot (login/select/online scaffold)
+(setup) -> "main.tscn loads" [host]
+(setup) -> "main.tscn boots CPythonApplication + MainStream" [host]
+(setup) -> "Logo -> LoginWindow" [host]
+(setup) -> "Login over PM2V1 reaches SelectCharacterWindow" [host]
+(setup) -> "pre-seeded character 'SysHost' present at slot 0" [host]
+(setup) -> "Select -> Loading -> real GameWindow over PM2V1" [host]
+(setup) -> "online over PM2V1 VID=1" [host]
+(setup) -> "main.tscn loads" [peer]
+(setup) -> "main.tscn boots CPythonApplication + MainStream" [peer]
+(setup) -> "Logo -> LoginWindow" [peer]
+(setup) -> "Login over PM2V1 reaches SelectCharacterWindow" [peer]
+(setup) -> "pre-seeded character 'SysPeer' present at slot 0" [peer]
+(setup) -> "Select -> Loading -> real GameWindow over PM2V1" [peer]
+(setup) -> "online over PM2V1 VID=2" [peer]
+
+## Step 1 (Biologist)
+(setup) -> "Step 1 (Biologist): seeded materials present" [host]
+send.SendBiologistOpenPacket / recv.game.biologist -> "Step 1 (Biologist): SendBiologistOpenPacket -> RecvBiologistPacket OPEN (item=30006)" [host]
+send.SendBiologistProvidesMaterialPacket / recv.game.biologist -> "Step 1 (Biologist): SendBiologistProvidesMaterialPacket -> RecvBiologistPacket PROVIDES (timer>0)" [host]
+(setup) -> "Step 1 (Biologist): server spent 1x Orc Tooth (30006) + 1x Elixir (71035)" [host]
+send.SendDecreaseTimePacket / recv.game.biologist -> "Step 1 (Biologist): SendDecreaseTimePacket -> RecvBiologistPacket TIME shortened & flower spent" [host]
+recv.game.biologist -> "Step 1 (Biologist peer): selective mission 8 opens (item=30251)" [peer]
+send.SendChosenAffectPacket / recv.game.biologist -> "Step 1 (Biologist peer): SendChosenAffectPacket(0) advances mission 8 -> 9 (item=30252)" [peer]
+
+## Step 2 (PremiumPlayers)
+(setup) -> "Step 2 (PremiumPlayers): 2x MD Voucher (80015) seeded" [host]
+send.SendPremiumPlayersOpenRequest / recv.game.premium_players -> "Step 2 (PremiumPlayers): SendPremiumPlayersOpenRequest -> RecvPremiumPlayersPacket OPEN" [host]
+send.SendPremiumPlayersActivateRequest / recv.game.premium_players -> "Step 2 (PremiumPlayers): SendPremiumPlayersActivateRequest consumed 2x 80015" [host]
+send.SendPremiumPlayersListRequest / recv.game.premium_players -> "Step 2 (PremiumPlayers): SendPremiumPlayersListRequest -> RecvPremiumPlayersPacket LIST" [host]
+
+## Step 3 (DailyGift)
+(setup) -> "Step 3 (DailyGift): ticket 72319 seeded" [host]
+mod.net.SendDailyGift / recv.game.daily_gift -> "Step 3 (DailyGift): net.SendDailyGift(OPEN) -> RecvDailyGift populated 7-day table" [host]
+mod.net.SendDailyGift / recv.game.daily_gift -> "Step 3 (DailyGift): net.SendDailyGift(COLLECT, 0) collected day 1" [host]
+mod.net.SendDailyGift / recv.game.daily_gift -> "Step 3 (DailyGift): net.SendDailyGift(COLLECT_USE_TICKET, 1) consumed ticket 72319" [host]
+
+## Step 4 (BattlePass)
+recv.game.battle_pass -> "Step 4 (BattlePass): /battle_pass open 1 -> RecvBattlePass populated 10 missions" [host]
+
+## Step 5 (FishEvent)
+(setup) -> "Step 5 (FishEvent): 4x Special Box (25107) seeded" [host]
+mod.net.SendUseFishBox / mod.net.SendAddFishBox / recv.game.fish_event_info -> "Step 5 (FishEvent): 4x SendUseFishBox + SendAddFishBox completed 24-cell board & awarded 25113" [host]
+
+## Step 6 (RefineElement)
+(setup) -> "Step 6 (RefineElement): Sword+7 & element scrolls seeded" [host]
+recv.game.refine_element -> "Step 6 (RefineElement): 56004 -> Sword+7 opened RefineElement (GC_REFINE_ELEMENT)" [host]
+mod.net.SendRefineElementPacket / recv.game.refine_element -> "Step 6 (RefineElement): SendRefineElementPacket(0) upgraded Sword+7 element=110203203" [host]
+mod.net.SendRefineElementPacket / recv.game.refine_element -> "Step 6 (RefineElement): SendRefineElementPacket(3) changed element 110203203 -> 310203203" [host]
+mod.net.SendRefineElementPacket / recv.game.refine_element -> "Step 6 (RefineElement): SendRefineElementPacket(0) downgraded element back to 0" [host]
+
+## Step 7 (Attr67)
+(setup) -> "Step 7 (Attr67): Sword+0 (10) and >=3 Fragment (39070) seeded" [host]
+mod.net.SendAttr67AddPacket -> "Step 7 (Attr67): SendAttr67AddPacket OPEN + REGIST moved Sword+0 & spent 3x 39070" [host]
+mod.net.SendAttr67ClosePacket -> "Step 7 (Attr67): SendAttr67ClosePacket closed Attr67 window cleanly" [host]
+
+## Step 8 (DragonSoul)
+(setup) -> "Step 8 (DragonSoul): Alchemist 20001 visible beside host" [host]
+recv.game.dragon_soul_refine -> "Step 8 (DragonSoul): Alchemist click -> RecvDragonSoulRefine OPEN" [host]
+send.SendDragonSoulRefinePacket / recv.game.dragon_soul_refine -> "Step 8 (DragonSoul): SendDragonSoulRefinePacket(OPEN + GRADE) -> RecvDragonSoulRefine result & 30k fee spent" [host]
+recv.game.ds_plus_change_attr_open -> "Step 8 (DragonSoul): Alchemist -> RecvOpenDragonSoulAttrChange (GC_DS_PLUS_CHANGE_ATTR_OPEN)" [host]
+recv.game.ds_plus_change_attr_result -> "Step 8 (DragonSoul): /ds_change_attr 16 -> RecvDragonSoulChangeAttrResult, 5M gold spent & DS(16) attr redrawn" [host]
+
+## Step 9 (Gaya)
+(setup) -> "Step 9 (Gaya): seeded Gaya craft/expand/refresh items present" [host]
+mod.net.GayaCraft / send.SendGayaCraft -> "Step 9 (Gaya): net.GayaCraft -> SendGayaCraft consumed 10x Glimmerstone (30400)" [host]
+(setup) -> "Step 9 (Gaya): Seon-Hae 20095 spawned via /m 20095" [host]
+send.SendOnClickPacket -> "Step 9 (Gaya): Seon-Hae menu opened Gaya Market" [host]
+mod.net.GayaMarket / send.SendGayaMarket -> "Step 9 (Gaya): net.GayaMarket(3) -> SendGayaMarket unlocked slot 3 & spent 10x 30401" [host]
+mod.net.GayaMarket / send.SendGayaMarket -> "Step 9 (Gaya): net.GayaMarket(0) purchased shelf slot 0 (gaya 5000 -> 4788)" [host]
+mod.net.GayaRefresh / send.SendGayaRefresh -> "Step 9 (Gaya): net.GayaRefresh -> SendGayaRefresh spent 10x 30402" [host]
+
+## Step 10 (Aura)
+(setup) -> "Step 10 (Aura): Aura costume (49011) & Shield (13000) seeded" [host]
+recv.game.aura -> "Step 10 (Aura): Theowahdan -> RecvAuraPacket OPEN (IsAuraRefineWindowOpen=1)" [host]
+mod.net.SendAuraRefineCheckIn / recv.game.aura -> "Step 10 (Aura): SendAuraRefineCheckIn main -> RecvAuraPacket SET_ITEM(0)=49011" [host]
+mod.net.SendAuraRefineCheckIn / recv.game.aura -> "Step 10 (Aura): SendAuraRefineCheckIn sub -> SET_ITEM(1)=13000 & preview(2)=49011" [host]
+mod.net.SendAuraRefineCheckOut / recv.game.aura -> "Step 10 (Aura): SendAuraRefineCheckOut(1, 0) -> CLEAR_SLOT(1)=0" [host]
+mod.net.SendAuraRefineAccept / recv.game.aura -> "Step 10 (Aura): SendAuraRefineAccept(0) -> CLEAR_ALL & Shield 13000 absorbed" [host]
+mod.net.SendAuraRefineCancel / recv.game.aura -> "Step 10 (Aura): SendAuraRefineCancel -> RecvAuraPacket CLOSE (open=0)" [host]
+
+## Step 11 (Sash)
+(setup) -> "Step 11 (Sash): 2x Grade-1 Sash (85001) seeded" [host]
+recv.game.sash -> "Step 11 (Sash): Theowahdan -> RecvSashPacket OPEN" [host]
+mod.sash.Add / recv.game.sash -> "Step 11 (Sash): sash.Add(0) -> RecvSashPacket ADDED slot 0" [host]
+mod.sash.Add / recv.game.sash -> "Step 11 (Sash): sash.Add(1) -> RecvSashPacket ADDED slot 1" [host]
+mod.sash.Remove / recv.game.sash -> "Step 11 (Sash): sash.Remove(1) -> RecvSashPacket REMOVED slot 1" [host]
+mod.sash.SendCloseRequest / recv.game.sash -> "Step 11 (Sash): sash.SendCloseRequest -> RecvSashPacket CLOSE" [host]
+send.SendSashRefinePacket / recv.game.sash -> "Step 11 (Sash): SendSashRefinePacket -> RecvSashPacket REFINED, s1 consumed & >=100k gold spent" [host]
+
+## Step 12 (ChangeLook)
+(setup) -> "Step 12 (ChangeLook): Sword+2 (12) & Sword+3 (13) seeded" [host]
+recv.game.cl -> "Step 12 (ChangeLook): Theowahdan -> RecvChangeLookPacket OPEN (cost=50M)" [host]
+mod.changelook.Add / recv.game.cl -> "Step 12 (ChangeLook): changelook.Add(0) -> RecvChangeLookPacket ADD slot 0" [host]
+mod.changelook.Add / recv.game.cl -> "Step 12 (ChangeLook): changelook.Add(1) -> ADD slot 1" [host]
+mod.changelook.Remove / recv.game.cl -> "Step 12 (ChangeLook): changelook.Remove(1) -> RecvChangeLookPacket REMOVE slot 1" [host]
+mod.changelook.SendCloseRequest / recv.game.cl -> "Step 12 (ChangeLook): changelook.SendCloseRequest -> RecvChangeLookPacket CLOSE" [host]
+mod.changelook.SendRefineRequest / recv.game.cl -> "Step 12 (ChangeLook): changelook.SendRefineRequest -> REFINE transmuted cl0 to 13 & consumed cl1" [host]
+
+## Step 13 (Event incl. WorldBoss)
+mod.net.SendRequestEventData / recv.game.event_info -> "Step 13 (Event): net.SendRequestEventData(2) -> RecvEventInformation" [host]
+mod.net.SendRequestEventQuest / recv.game.script -> "Step 13 (Event): net.SendRequestEventQuest('item_attr67add') -> GC_SCRIPT" [host]
+mod.net.SendWorldBossRequestInfo / recv.game.world_boss -> "Step 13 (WorldBoss): net.SendWorldBossRequestInfo -> RecvWorldBoss PROCESS" [host]
+mod.net.SendWorldBossRanking / recv.game.world_boss -> "Step 13 (WorldBoss): net.SendWorldBossRanking -> RecvWorldBoss RANKING" [host]
+mod.net.SendWorldBossGetReward / recv.game.world_boss -> "Step 13 (WorldBoss): net.SendWorldBossGetReward -> server reward-gate reply" [host]
+
+## Step 14a (Legacy MyShop)
+recv.game.shop_sign -> "Step 14a (Legacy MyShop host): witnessed peer's CG_MYSHOP via RecvShopSignPacket" [host]
+(setup) -> "Step 14a (Legacy MyShop peer): Sword+9 (19) seeded" [peer]
+mod.privateShop.BuildPrivateShop / send.SendBuildPrivateShopPacket -> "Step 14a (Legacy MyShop peer): shop.BuildPrivateShop -> SendBuildPrivateShopPacketLegacy (CG_MYSHOP)" [peer]
+
+## Step 14b (PrivateShop)
+(setup) -> "Step 14b (PrivateShop host): 3x Sword+9 (19) & Unlock Key (72357) seeded" [host]
+mod.net.SendOpenPrivateShopPanelPacket -> "Step 14b (PrivateShop host): net.SendOpenPrivateShopPanelPacket" [host]
+mod.net.SendClosePrivateShopPanelPacket -> "Step 14b (PrivateShop host): net.SendClosePrivateShopPanelPacket" [host]
+send.SendBuildPrivateShopPacket.2 / recv.game.private_shop -> "Step 14b (PrivateShop host): BuildPrivateShop -> LOAD title='Axes' state=OPEN(2)" [host]
+mod.net.SendModifyPrivateShopPacket / recv.game.private_shop -> "Step 14b (PrivateShop host): net.SendModifyPrivateShopPacket -> STATE_MODIFY(3)" [host]
+mod.net.SendItemPriceChangePrivateShopPacket -> "Step 14b (PrivateShop host): net.SendItemPriceChangePrivateShopPacket(3, 600, 0) -> price=600" [host]
+mod.net.SendItemMovePrivateShopPacket -> "Step 14b (PrivateShop host): net.SendItemMovePrivateShopPacket(3, 4) -> price@4=600 price@3=0" [host]
+mod.net.SendItemCheckinPrivateShopPacket -> "Step 14b (PrivateShop host): net.SendItemCheckinPrivateShopPacket -> slot 5=19" [host]
+mod.net.SendItemCheckoutPrivateShopPacket -> "Step 14b (PrivateShop host): net.SendItemCheckoutPrivateShopPacket(5, -1) -> slot 5 empty & returned" [host]
+mod.net.SendTitleChangePrivateShopPacket -> "Step 14b (PrivateShop host): net.SendTitleChangePrivateShopPacket('Swords') -> title='Swords'" [host]
+mod.net.SendPrivateShopSlotUnlockRequest -> "Step 14b (PrivateShop host): net.SendPrivateShopSlotUnlockRequest -> unlocked 0->1 & 72357 spent" [host]
+mod.net.SendModifyPrivateShopPacket -> "Step 14b (PrivateShop host): Modify toggle back to STATE_OPEN(2)" [host]
+recv.game.private_shop -> "Step 14b (PrivateShop host): sale proceeds accumulated in shop stash" [host]
+mod.net.SendWithdrawPrivateShopPacket -> "Step 14b (PrivateShop host): net.SendWithdrawPrivateShopPacket -> stash=0 & elk 421865000->421866100" [host]
+mod.net.SendPrivateShopWarpRequest / recv.game.warp -> "Step 14b (PrivateShop host): net.SendPrivateShopWarpRequest -> countdown & RecvWarpPacket" [host]
+(setup) -> "Step 14b (PrivateShop host): reconnected cleanly to GameWindow after shop warp" [host]
+mod.net.SendClosePrivateShopPacket -> "Step 14b (PrivateShop host): net.SendClosePrivateShopPacket closed shop & returned unsold Sword+9" [host]
+recv.game.private_shop -> "Step 14b (PrivateShop peer): witnessed host's shop VID=1" [peer]
+mod.net.SendPrivateShopStartPacket / recv.game.private_shop -> "Step 14b (PrivateShop peer): net.SendPrivateShopStartPacket -> START shows Sword+9 @3" [peer]
+mod.net.SendPrivateShopEndPacket -> "Step 14b (PrivateShop peer): net.SendPrivateShopEndPacket closed viewer" [peer]
+mod.net.SendPrivateShopBuyPacket -> "Step 14b (PrivateShop peer): net.SendPrivateShopBuyPacket(4) bought Sword+9 for 600 gold" [peer]
+(setup) -> "Step 14b (PrivateShop peer): Trading Glass (60005) seeded" [peer]
+(setup) -> "Step 14b (PrivateShop peer): Trading Glass opened PrivateShop search trade mode" [peer]
+mod.net.SendPrivateShopMarketItemPriceDataReq -> "Step 14b (PrivateShop peer): net.SendPrivateShopMarketItemPriceDataReq -> price data loaded" [peer]
+mod.net.SendPrivateShopMarketItemPriceReq -> "Step 14b (PrivateShop peer): net.SendPrivateShopMarketItemPriceReq(19) -> [0, 0]" [peer]
+mod.net.SendPrivateShopSearchPacket -> "Step 14b (PrivateShop peer): net.SendPrivateShopSearchPacket({0: 19}) -> 2 results" [peer]
+(setup) -> "Step 14b (PrivateShop peer): found 500-gold Sword+9 in search results" [peer]
+mod.net.SendPrivateShopSearchBuyPacket -> "Step 14b (PrivateShop peer): net.SendPrivateShopSearchBuyPacket([0]) settled over 270B wire frame!" [peer]
+mod.net.SendClosePrivateShopSearchPacket -> "Step 14b (PrivateShop peer): net.SendClosePrivateShopSearchPacket closed search cleanly" [peer]
+
+## Step 15 (KingdomWar)
+recv.game.event_kw_score -> "Step 15 (KingdomWar): /warp 300 500 -> map 103 (ch99) emitted RecvEventKWScore (GC_EVENT_KW_SCORE)" [host]
+
+## Teardown
+(setup) -> "teardown cleans up CPythonApplication and MainStream" [host]
+(setup) -> "teardown cleans up CPythonApplication and MainStream" [peer]

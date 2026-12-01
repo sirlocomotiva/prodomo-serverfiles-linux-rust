@@ -111,7 +111,7 @@ func _test_biologist() -> void:
 	_clear_send(s)
 	wnd.__OnClickAcceptButton()
 	var sent := _sent(s)
-	_check(sent.size() >= 2 and sent[0] == Packet.HEADER_CG_BIOLOGIST and sent[1] == 1,
+	_check(sent.size() >= 2 and sent[0] == Packet.HEADER_CG_BIOLOGIST and sent[1] == 2,
 		"BiologistWindow sends CG_BIOLOGIST provide material packet")
 	# Defect fix: toggling time control iterates 2-element buttonFlowers without OOB
 	wnd.__OnClickTimeButtonButton()

@@ -511,26 +511,35 @@ pub struct CgPrivateShopSearchPick {
     pub cheque: u32,
 }
 
-/// The search buy's tables: `SELECTED_ITEM_MAX_NUM` (`C/length.h:140`).
+/// The search buy's settled tables: `SELECTED_ITEM_MAX_NUM` (`C/length.h:140`).
+/// Legacy's loops never read past these ten (`G/input_main.cpp:5202-5229`).
 pub const CG_PRIVATE_SHOP_SEARCH_BUY_PICKS: usize = 10;
+
+/// The tables the client sends: fifteen (`client/.../Packet.h:3653-3656`). The
+/// client fills at most ten (`PythonPrivateShop.h:60`) but always sends the
+/// whole struct, so the last five are zero from an honest client and ignored.
+pub const CG_PRIVATE_SHOP_SEARCH_BUY_TABLES_ON_WIRE: usize = 15;
 
 /// Width of one search-buy table on the wire: the shop (4), the slot (2) and the
 /// price (12).
 pub const CG_PRIVATE_SHOP_SEARCH_PICK_WIRE_SIZE: usize = 18;
 
-/// Width of the search-buy body after the prefix: the ten tables.
+/// Width of the search-buy body after the prefix: the fifteen tables the client
+/// sends. Legacy consumes only the first ten and its `bHeader == 0` skip
+/// swallows the rest; the Rewrite has no zero skip and frames all fifteen.
 pub const CG_PRIVATE_SHOP_SEARCH_BUY_WIRE_SIZE: usize =
-    CG_PRIVATE_SHOP_SEARCH_BUY_PICKS * CG_PRIVATE_SHOP_SEARCH_PICK_WIRE_SIZE;
+    CG_PRIVATE_SHOP_SEARCH_BUY_TABLES_ON_WIRE * CG_PRIVATE_SHOP_SEARCH_PICK_WIRE_SIZE;
 
 impl CgPrivateShopSearchPick {
-    /// Decode the subheader and the ten tables (`PrivateShopSearchBuy`,
-    /// `G/input_main.cpp:5178-5246`). A zero shop id ends the picks, as legacy's
-    /// loop breaks on it.
+    /// Decode the subheader and the first ten of the fifteen tables
+    /// (`PrivateShopSearchBuy`, `G/input_main.cpp:5178-5246`). A zero shop id
+    /// ends the picks, as legacy's loop breaks on it. The last five tables are
+    /// not read, as legacy never reads them either.
     ///
     /// # Errors
     ///
     /// As [`CgPrivateShopBuildError`]: a wrong header or subheader, or a frame
-    /// short of the ten tables.
+    /// short of the fifteen tables.
     ///
     /// # Panics
     ///
@@ -1161,7 +1170,11 @@ mod tests {
         payload.extend_from_slice(&0u32.to_le_bytes());
         payload.extend_from_slice(&[7u8; 14]);
         payload.extend_from_slice(&[9u8; 18 * (CG_PRIVATE_SHOP_SEARCH_BUY_PICKS - 2)]);
+        // The five trailing tables the client always sends: nonzero here, so the
+        // decode below proves they are ignored rather than misparsed.
+        payload.extend_from_slice(&[0xb5u8; 18 * 5]);
         assert_eq!(payload.len(), 1 + CG_PRIVATE_SHOP_SEARCH_BUY_WIRE_SIZE);
+        assert_eq!(payload.len(), 271);
         let picks = CgPrivateShopSearchPick::decode_search_buy(&ClientFrame {
             header: HEADER_CG_PRIVATE_SHOP.value(),
             payload: payload.clone(),
@@ -1196,7 +1209,7 @@ mod tests {
         assert_eq!(
             short,
             Err(CgPrivateShopBuildError::Truncated {
-                needed: 181,
+                needed: 271,
                 available: 2,
             })
         );

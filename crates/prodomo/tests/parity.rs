@@ -16543,6 +16543,9 @@ const FLY_TARGETING_LEN: usize = 17;
 const CG_SHOOT: u8 = 0x36;
 /// `HEADER_CG_CHANGE_LANGUAGE` (238): the language the client switches to.
 const CG_CHANGE_LANGUAGE: u8 = 0xee;
+/// The Reference client's language byte (245, `client/.../Packet.h:91`), which the
+/// Rewrite accepts as an alias of 238 (ledger 754).
+const CG_CHANGE_LANGUAGE_ALIAS: u8 = 0xf5;
 /// `HEADER_CG_CLIENT_VERSION` (0xfd): the header the version report carries here. The
 /// client also knows `HEADER_CG_CLIENT_VERSION2` (0xf1), which the login phases accept too.
 const CG_CLIENT_VERSION: u8 = 0xfd;
@@ -40250,6 +40253,21 @@ fn a_player_switches_its_language_and_its_view_hears() {
         &database,
         "(SELECT language FROM account WHERE login = 'alice') = 5",
     );
+    // The Reference client's byte 245 switches exactly like 238 (ledger 754).
+    alice.send_record(&[CG_CHANGE_LANGUAGE_ALIAS, ROMANIAN]);
+    assert_eq!(
+        alice.read_game(),
+        vec![GC_REQUEST_CHANGE_LANGUAGE, ROMANIAN],
+        "the alias switch is answered first"
+    );
+    let own = alice.read_game();
+    assert_eq!(own[54], ROMANIAN, "the look carries the alias language");
+    let shown = bob.read_game();
+    assert_eq!(shown[54], ROMANIAN, "the view hears the alias language");
+    check(
+        &database,
+        "(SELECT language FROM account WHERE login = 'alice') = 6",
+    );
 }
 
 /// `HEADER_CG_WHISPER_DETAILS` (239): the header and the 25-byte name field.
@@ -49633,7 +49651,7 @@ fn sash_open_combination(keyed: &mut Keyed, theowahdan: u32) {
     );
 }
 
-/// Slot 0 lands at the 1370 quirk, the bell lands nowhere, slot 1 shows the result,
+/// Slot 0 lands in slot 0, the bell lands nowhere, slot 1 shows the result,
 /// a held destroy is silent, the poor refine chats.
 fn sash_adds_and_poor_refine(keyed: &mut Keyed) {
     // The grade-2 sash lands in slot 0; a grade-1 in slot 1 is another grade.
@@ -49641,8 +49659,10 @@ fn sash_adds_and_poor_refine(keyed: &mut Keyed) {
     let added = read_sash(&mut *keyed);
     assert_eq!(
         (added.subheader, added.window, added.price, added.pos),
-        (2, true, 100_000, 90),
-        "the add answers, priced by the grade, at the 1370 quirk"
+        (2, true, 100_000, 0),
+        "the add answers, priced by the grade, in the landed slot (legacy's 1370-quirk \
+         90 is a Defect: the client's AddMaterial ignores it and the refine guard \
+         never passes)"
     );
     assert_eq!(
         (
@@ -49663,12 +49683,13 @@ fn sash_adds_and_poor_refine(keyed: &mut Keyed) {
     assert_eq!(
         (
             added.subheader,
+            added.pos,
             added.vnum,
             added.min_absorb,
             added.max_absorb
         ),
-        (2, 85002, 5, 5),
-        "two grade-1 sashes show the stepped result"
+        (2, 1, 85002, 5, 5),
+        "two grade-1 sashes show the stepped result, answered in slot 1"
     );
     // A destroy of a held material is silent: the lock holds.
     keyed.send_record(&client_destroy(0));
@@ -49792,20 +49813,21 @@ fn sash_gold_relog(server: &Server, database: &ScratchDatabase, keyed: Keyed) ->
     let added = read_sash(&mut relogged);
     assert_eq!(
         (added.subheader, added.price, added.pos, added.item_pos),
-        (2, 100_000, 90, (1, 0)),
-        "255 lands in the first free slot"
+        (2, 100_000, 0, (1, 0)),
+        "255 lands in the first free slot, answered in slot 0"
     );
     relogged.send_record(&client_sash(1, 255, 1, 1));
     let added = read_sash(&mut relogged);
     assert_eq!(
         (
             added.subheader,
+            added.pos,
             added.vnum,
             added.min_absorb,
             added.max_absorb
         ),
-        (2, 85002, 5, 5),
-        "the pair shows the result"
+        (2, 1, 85002, 5, 5),
+        "the pair shows the result, answered in slot 1"
     );
     relogged
 }
@@ -50065,7 +50087,7 @@ fn sash_absorb_and_bank(keyed: Keyed, database: &ScratchDatabase) {
     let added = read_sash(&mut keyed);
     assert_eq!(
         (added.subheader, added.window, added.price, added.pos),
-        (2, false, 200_000, 90),
+        (2, false, 200_000, 0),
         "the grade-2 sash lands in slot 0, priced 200,000"
     );
     keyed.send_record(&client_sash(1, 1, 1, 2));
@@ -50073,11 +50095,12 @@ fn sash_absorb_and_bank(keyed: Keyed, database: &ScratchDatabase) {
     assert_eq!(
         (
             added.subheader,
+            added.pos,
             added.vnum,
             added.min_absorb,
             added.max_absorb
         ),
-        (2, 85002, 5, 5),
+        (2, 1, 85002, 5, 5),
         "the weapon lands in slot 1; the pair shows the sash at its 5"
     );
     keyed.send_record(&client_sash(3, 0, 1, 0));
@@ -50120,10 +50143,11 @@ fn sash_absorb_and_bank(keyed: Keyed, database: &ScratchDatabase) {
 /// `cg.game.sash`, `sub.Sash.*`, `quest.sash`: Alpha, level 154 with the sash mission past
 /// its reward and two grade-1 sashes (85001) at cells 0 and 1 plus a bell (5000) at cell 2,
 /// enters beside Theowahdan. "Combination" opens the window; the grade-1 sash lands in
-/// slot 0 at the 1370 quirk (the client hears 90), the bell lands silently nowhere (no
-/// costume), the second grade-1 shows the 85002 result at 5..=5, a destroy of a held
-/// material is silent, and the poor refine chats `NOT_ENOUGH_YANG` with no record. Slot 1
-/// lifts alone priced by slot 0, slot 0 clears both, the close answers and a second close
+/// slot 0 (legacy's 1370-quirk 90 is a Defect, fixed: the client hears the slot), the
+/// bell lands silently nowhere (no costume), the second grade-1 shows the 85002 result
+/// at 5..=5, a destroy of a held material is silent, and the poor refine chats
+/// `NOT_ENOUGH_YANG` with no record. Slot 1 lifts alone priced by slot 0, slot 0 clears
+/// both, the close answers and a second close
 /// sends nothing. With the gold stored the reopened window refines at 80-in-100 odds until
 /// it succeeds: a failure clears slot 1's cell, spends the gold and answers `max_absorb`
 /// 0; the success clears both cells, lands 85002 in cell 0 at absorption 5, spends 100,000
@@ -58515,6 +58539,7 @@ fn a_bundle_shop_opens_signs_and_closes() {
     // resends the witness to the seller.
     assert_eq!(alice.read_game()[0], GC_CHARACTER_DEL);
     alice.sees_arrive(alice_listed.id, false, None);
+    assert_seller_sign(&alice.read_game(), alice_listed.id);
     assert_eq!(
         alice.read_game(),
         walk_mode_of(&yankee_listed.id.to_le_bytes())
@@ -58522,23 +58547,12 @@ fn a_bundle_shop_opens_signs_and_closes() {
     alice.sees_arrive(yankee_listed.id, false, None);
     assert_eq!(yankee.read_game()[0], GC_CHARACTER_DEL);
     yankee.sees_arrive(alice_listed.id, false, None);
+    assert_seller_sign(&yankee.read_game(), alice_listed.id);
     for npc in &npcs {
         let (_, insert, _) = alice.sees_arrive(*npc, false, None);
         assert_eq!(insert[21], 1, "CHAR_TYPE_NPC");
     }
-    // The polymorph's battle compute trails the reencode on the seller's wire.
-    alice.send_record(&client_chat(CHAT_TALKING, b"/close_shop"));
-    loop {
-        let cleared = alice.read_game();
-        if cleared[0] == GC_SHOP_SIGN {
-            assert_eq!(cleared[5], 0, "the sign clears: {cleared:02x?}");
-            break;
-        }
-        assert_eq!(
-            cleared[0], GC_POINT_CHANGE,
-            "only points trail: {cleared:02x?}"
-        );
-    }
+    drain_close_shop_sign(&mut alice);
     let witnessed = yankee.read_game();
     assert_eq!(witnessed[0], GC_SHOP_SIGN, "the witness hears the clear");
     assert_eq!(witnessed[5], 0);
@@ -58556,6 +58570,78 @@ fn a_bundle_shop_opens_signs_and_closes() {
     for npc in &npcs {
         alice.sees_arrive(*npc, false, None);
     }
+}
+/// Drain `/close_shop`'s answer on the seller's wire: the polymorph's battle
+/// compute trails the reencode as point changes, then the cleared sign.
+fn drain_close_shop_sign(seller: &mut Keyed) {
+    seller.send_record(&client_chat(CHAT_TALKING, b"/close_shop"));
+    loop {
+        let cleared = seller.read_game();
+        if cleared[0] == GC_SHOP_SIGN {
+            assert_eq!(cleared[5], 0, "the sign clears: {cleared:02x?}");
+            break;
+        }
+        assert_eq!(
+            cleared[0], GC_POINT_CHANGE,
+            "only points trail: {cleared:02x?}"
+        );
+    }
+}
+
+/// Assert a bundle seller's `GC_SHOP_SIGN` as it rides an insert
+/// (`G/char.cpp:1238-1246`): the header, the seller's VID, and the 33-byte sign,
+/// here `Swords` and zero-padded past it.
+fn assert_seller_sign(record: &[u8], seller: u32) {
+    assert_eq!(
+        record.len(),
+        SHOP_SIGN_LEN,
+        "the sign's width: {record:02x?}"
+    );
+    assert_eq!(record[0], GC_SHOP_SIGN, "the sign's header: {record:02x?}");
+    assert_eq!(
+        &record[1..5],
+        &seller.to_le_bytes(),
+        "the seller's VID: {record:02x?}"
+    );
+    assert_eq!(&record[5..11], b"Swords", "the sign's text: {record:02x?}");
+    assert!(
+        record[11..].iter().all(|&byte| byte == 0),
+        "the sign is zero-padded: {record:02x?}"
+    );
+}
+
+/// Assert one of the owner's per-ware `SET_ITEM` records that the private-shop
+/// build packs after `LOAD` (`G/char.cpp:12242-12259`): the 75-byte header with
+/// subheader 4, then the ware's vnum, yang price, zero cheques, count 1 and slot.
+/// The checkin stamp is the build's moment, so it is not pinned.
+fn assert_owner_set_item(record: &[u8], vnum: u32, pos: u16, gold: i64) {
+    assert_eq!(record.len(), 75, "SET_ITEM's width: {record:02x?}");
+    assert_eq!(
+        &record[..4],
+        &[GC_PRIVATE_SHOP, 75, 0, 4],
+        "SET_ITEM's header: {record:02x?}"
+    );
+    assert_eq!(
+        u32::from_le_bytes(record[4..8].try_into().expect("four bytes")),
+        vnum,
+        "the ware's vnum: {record:02x?}"
+    );
+    assert_eq!(
+        i64::from_le_bytes(record[8..16].try_into().expect("eight bytes")),
+        gold,
+        "the ware's price: {record:02x?}"
+    );
+    assert_eq!(&record[16..20], &[0, 0, 0, 0], "no cheques: {record:02x?}");
+    assert_eq!(
+        u32::from_le_bytes(record[24..28].try_into().expect("four bytes")),
+        1,
+        "the ware's count: {record:02x?}"
+    );
+    assert_eq!(
+        u16::from_le_bytes(record[28..30].try_into().expect("two bytes")),
+        pos,
+        "the ware's slot: {record:02x?}"
+    );
 }
 
 /// Read a bundle-shop build's burst: the spend's clear, the sign on both wires, the
@@ -58576,10 +58662,12 @@ fn read_myshop_build(
     assert_eq!(seen, own, "the witness hears the same sign");
     assert_eq!(alice.read_game()[0], GC_CHARACTER_DEL);
     alice.sees_arrive(seller, false, None);
+    assert_seller_sign(&alice.read_game(), seller);
     assert_eq!(alice.read_game(), walk_mode_of(&witness.to_le_bytes()));
     alice.sees_arrive(witness, false, None);
     assert_eq!(yankee.read_game()[0], GC_CHARACTER_DEL);
     yankee.sees_arrive(seller, false, None);
+    assert_seller_sign(&yankee.read_game(), seller);
     for npc in npcs {
         let (_, insert, _) = alice.sees_arrive(*npc, false, None);
         assert_eq!(insert[21], 1, "CHAR_TYPE_NPC");
@@ -58850,6 +58938,68 @@ fn a_private_shop_builds_and_its_stand_appears() {
     assert_eq!(&entity[50..54], b"Axes");
 }
 
+/// `private_shop.rs` (`CHARACTER::CanHandleItem`, `G/char_item.cpp:213-247`): an open sash
+/// window blocks `BuildPrivateShop` with `"You cannot use a personal shop now."`, whereas
+/// closing it and keeping the personal-shop panel open (`OPEN_PANEL` without `CLOSE_PANEL`)
+/// still allows `BuildPrivateShop` to succeed.
+#[test]
+fn a_private_shop_build_panel_allows_build_while_sash_blocks_it() {
+    let Some((database, server)) = sash_seed_sashes() else {
+        return;
+    };
+    let (mut alice, theowahdan) = sash_first_login(&server);
+    sash_open_combination(&mut alice, theowahdan);
+    let mut build = vec![CG_PRIVATE_SHOP, 0];
+    let mut title = [0u8; 33];
+    title[..5].copy_from_slice(b"Bells");
+    build.extend_from_slice(&title);
+    build.extend_from_slice(&0u32.to_le_bytes());
+    build.push(0);
+    build.push(1);
+    build.extend_from_slice(&1u16.to_le_bytes());
+    build.push(1);
+    build.extend_from_slice(&2u16.to_le_bytes());
+    build.extend_from_slice(&500i64.to_le_bytes());
+    build.extend_from_slice(&0u32.to_le_bytes());
+    build.extend_from_slice(&0u16.to_le_bytes());
+    // With the sash window open, `private_can_handle_item` refuses the build.
+    alice.send_record(&build);
+    assert_eq!(
+        alice.read_game(),
+        an_info_line(b"You cannot use a personal shop now."),
+        "open sash window blocks BuildPrivateShop"
+    );
+    check(
+        &database,
+        "NOT EXISTS (SELECT 1 FROM private_shop WHERE owner_id = (SELECT id FROM player WHERE \
+         name = 'Alpha'))",
+    );
+    // Close the sash window, open the personal-shop panel, and build while it stays open.
+    alice.send_record(&client_sash(0, 0, 1, 0));
+    let closed = read_sash(&mut alice);
+    assert_eq!((closed.subheader, closed.window), (1, true));
+    alice.send_record(&[CG_PRIVATE_SHOP, 2]);
+    assert_eq!(
+        alice.read_game(),
+        vec![GC_PRIVATE_SHOP, 4, 0, 7],
+        "OPEN_PANEL"
+    );
+    alice.send_record(&build);
+    let load = alice.read_game();
+    assert_eq!(
+        &load[..4],
+        &[GC_PRIVATE_SHOP, 60, 0, 3],
+        "LOAD while panel is open: {load:02x?}"
+    );
+    assert_eq!(&load[4..9], b"Bells");
+    check(
+        &database,
+        "EXISTS (SELECT 1 FROM private_shop WHERE owner_id = (SELECT id FROM player WHERE \
+         name = 'Alpha') AND state = 2) AND EXISTS (SELECT 1 FROM private_shop_item WHERE id = \
+         42 AND vnum = 5000 AND pos = 0 AND gold = 500)",
+    );
+}
+
 /// `cg.game.item_use`: `case 50200` and `case 71221` (`G/char_item.cpp:4362-4388`,
 /// behind `__PREMIUM_PRIVATE_SHOP__`) open the personal-shop panel without spending
 /// the bundle. Alice holds the paper bundle in cell 0 and the silk bundle in cell 1:
@@ -58935,6 +59085,7 @@ fn a_bundle_use_opens_the_panel_and_an_owner_hears_the_close_line() {
     alice.send_record(&build);
     let load = alice.read_game();
     assert_eq!(&load[..4], &[GC_PRIVATE_SHOP, 60, 0, 3], "LOAD");
+    assert_owner_set_item(&alice.read_game(), 19, 3, 500);
     let _own_entity = alice.read_game();
     alice.send_record(&client_item_use(0));
     assert_eq!(
@@ -58969,7 +59120,13 @@ fn build_axes_shop(alice: &mut Keyed, yankee: &mut Keyed) -> Vec<u8> {
     build.extend_from_slice(&0u32.to_le_bytes());
     build.extend_from_slice(&3u16.to_le_bytes());
     alice.send_record(&build);
-    let _load = alice.read_game();
+    let load = alice.read_game();
+    assert_eq!(
+        &load[..4],
+        &[GC_PRIVATE_SHOP, 60, 0, 3],
+        "LOAD: {load:02x?}"
+    );
+    assert_owner_set_item(&alice.read_game(), 19, 3, 500);
     // Alice also sees her own stand appear (the relay includes the self).
     let _own_entity = alice.read_game();
     yankee.read_game()
@@ -59433,7 +59590,13 @@ fn a_private_shop_warp_request_counts_down_and_returns_to_the_stand() {
     build.extend_from_slice(&0u32.to_le_bytes());
     build.extend_from_slice(&3u16.to_le_bytes());
     alice.send_record(&build);
-    let _load = alice.read_game();
+    let load = alice.read_game();
+    assert_eq!(
+        &load[..4],
+        &[GC_PRIVATE_SHOP, 60, 0, 3],
+        "LOAD: {load:02x?}"
+    );
+    assert_owner_set_item(&alice.read_game(), 19, 3, 500);
     let _own_entity = alice.read_game();
     let shop_at = ALPHA_ENTERS_AT;
     // The owner walks east, so the warp has somewhere to return from.
@@ -59505,7 +59668,8 @@ fn client_shop_search(vnum: u32) -> Vec<u8> {
 }
 
 /// A `CG_PRIVATE_SHOP` search buy of one pick: the shop, the slot and the shown
-/// price, with the other nine tables zero.
+/// price, with the other nine settled tables zero and the five trailing tables
+/// the client always sends filled with nonzero bytes the server must ignore.
 fn client_shop_search_buy(shop: u32, pos: u16, gold: i64, cheque: u32) -> Vec<u8> {
     let mut buy = vec![CG_PRIVATE_SHOP, 19];
     buy.extend_from_slice(&shop.to_le_bytes());
@@ -59513,6 +59677,7 @@ fn client_shop_search_buy(shop: u32, pos: u16, gold: i64, cheque: u32) -> Vec<u8
     buy.extend_from_slice(&gold.to_le_bytes());
     buy.extend_from_slice(&cheque.to_le_bytes());
     buy.extend_from_slice(&[0u8; 18 * 9]);
+    buy.extend_from_slice(&[0xa5u8; 18 * 5]);
     buy
 }
 

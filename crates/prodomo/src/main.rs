@@ -138,13 +138,13 @@ use protocol::cg_header_only::CgEnvanterBlack;
 use protocol::cg_inventory::{
     ENVANTER_BLACK, HEADER_CG_ADD_FLY_TARGETING, HEADER_CG_ANSWER_MAKE_GUILD, HEADER_CG_ATTACK,
     HEADER_CG_ATTR67_ADD, HEADER_CG_AURA, HEADER_CG_BIOLOGIST, HEADER_CG_CHANGE_LANGUAGE,
-    HEADER_CG_CHANGE_NAME, HEADER_CG_CHARACTER_CREATE, HEADER_CG_CHARACTER_DELETE,
-    HEADER_CG_CHARACTER_POSITION, HEADER_CG_CHARACTER_SELECT, HEADER_CG_CHAT, HEADER_CG_CL,
-    HEADER_CG_CLIENT_VERSION, HEADER_CG_CLIENT_VERSION2, HEADER_CG_CUBE_RENEWAL,
-    HEADER_CG_DAILY_GIFT, HEADER_CG_DRAGON_SOUL_REFINE, HEADER_CG_EMPIRE, HEADER_CG_ENTERGAME,
-    HEADER_CG_EXCHANGE, HEADER_CG_FISHING, HEADER_CG_FISH_EVENT_SEND, HEADER_CG_FLY_TARGETING,
-    HEADER_CG_GAYA_SYSTEM, HEADER_CG_GUILD, HEADER_CG_GUILD_SYMBOL_UPLOAD, HEADER_CG_HACK,
-    HEADER_CG_INVENTORY_PROTECTED, HEADER_CG_ITEM_DESTROY, HEADER_CG_ITEM_DROP,
+    HEADER_CG_CHANGE_LANGUAGE_ALIAS, HEADER_CG_CHANGE_NAME, HEADER_CG_CHARACTER_CREATE,
+    HEADER_CG_CHARACTER_DELETE, HEADER_CG_CHARACTER_POSITION, HEADER_CG_CHARACTER_SELECT,
+    HEADER_CG_CHAT, HEADER_CG_CL, HEADER_CG_CLIENT_VERSION, HEADER_CG_CLIENT_VERSION2,
+    HEADER_CG_CUBE_RENEWAL, HEADER_CG_DAILY_GIFT, HEADER_CG_DRAGON_SOUL_REFINE, HEADER_CG_EMPIRE,
+    HEADER_CG_ENTERGAME, HEADER_CG_EXCHANGE, HEADER_CG_FISHING, HEADER_CG_FISH_EVENT_SEND,
+    HEADER_CG_FLY_TARGETING, HEADER_CG_GAYA_SYSTEM, HEADER_CG_GUILD, HEADER_CG_GUILD_SYMBOL_UPLOAD,
+    HEADER_CG_HACK, HEADER_CG_INVENTORY_PROTECTED, HEADER_CG_ITEM_DESTROY, HEADER_CG_ITEM_DROP,
     HEADER_CG_ITEM_DROP2, HEADER_CG_ITEM_GIVE, HEADER_CG_ITEM_MOVE, HEADER_CG_ITEM_PICKUP,
     HEADER_CG_ITEM_USE, HEADER_CG_ITEM_USE_TO_ITEM, HEADER_CG_LOGIN, HEADER_CG_LOGIN2,
     HEADER_CG_LOGIN3, HEADER_CG_MARK_CRCLIST, HEADER_CG_MARK_IDXLIST, HEADER_CG_MARK_LOGIN,
@@ -3331,8 +3331,9 @@ fn warp_end(addr: SocketAddr, frame: &ClientFrame) -> bool {
     }
 }
 
-/// `CG_CHANGE_LANGUAGE` (238) in the game and dead phases: `CInputMain::ChangeLanguage`
-/// (`G/input_main.cpp:3575-3599`) + `CHARACTER::ChangeLanguage` (`G/char.cpp:11628-11647`).
+/// `CG_CHANGE_LANGUAGE` (238, and the Reference client's 245 alias) in the game and dead
+/// phases: `CInputMain::ChangeLanguage` (`G/input_main.cpp:3575-3599`) +
+/// `CHARACTER::ChangeLanguage` (`G/char.cpp:11628-11647`).
 /// The client's current language answers itself, and a language outside 1 to 11 (`ELocale`
 /// without `LOCALE_YMIR`) is silent; else the store keeps the choice, the client hears
 /// `HEADER_GC_REQUEST_CHANGE_LANGUAGE`, the descriptor switches, and the world shows the
@@ -3347,7 +3348,7 @@ async fn change_language_step<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    let record = match CgChangeLanguage::decode_frame(frame) {
+    let record = match CgChangeLanguage::decode_frame_either(frame) {
         Ok(record) => record,
         Err(error) => {
             warn!(%addr, %error, "Client sent a malformed CHANGE_LANGUAGE; closing");
@@ -5968,8 +5969,9 @@ enum MainRecord {
     /// `CG_WARP` (65): `CInputMain::Warp` (`G/input_main.cpp:2271-2274`), which
     /// `CInputMain::Analyze` calls (`:3801-3802`).
     Warp,
-    /// `CG_CHANGE_LANGUAGE` (238): `CInputMain::ChangeLanguage`
-    /// (`G/input_main.cpp:3575-3599`) in the game and dead phases, which no gate refuses.
+    /// `CG_CHANGE_LANGUAGE` (238, and the Reference client's 245 alias):
+    /// `CInputMain::ChangeLanguage` (`G/input_main.cpp:3575-3599`) in the game and dead
+    /// phases, which no gate refuses.
     Language,
     /// `CG_WHISPER_DETAILS` (239): `CInputMain::WhisperDetails`
     /// (`G/input_main.cpp:3603-3638`) in the game and dead phases, which no gate refuses
@@ -6015,7 +6017,9 @@ fn main_record(phase: ClientPhase, header: u8, observer: bool) -> Option<MainRec
         MainRecord::Transaction
     } else if header == HEADER_CG_WARP.value() {
         MainRecord::Warp
-    } else if header == HEADER_CG_CHANGE_LANGUAGE.value() {
+    } else if header == HEADER_CG_CHANGE_LANGUAGE.value()
+        || header == HEADER_CG_CHANGE_LANGUAGE_ALIAS.value()
+    {
         MainRecord::Language
     } else if header == HEADER_CG_WHISPER_DETAILS.value() {
         MainRecord::WhisperDetails
@@ -6536,7 +6540,10 @@ where
         warn!(%addr, %error, "The private shop could not be stored; closing");
         return false;
     }
-    if let Err(error) = send_all(session, &[built.load]).await {
+    let mut owner_records = Vec::with_capacity(built.set_items.len() + 1);
+    owner_records.push(built.load);
+    owner_records.extend(built.set_items);
+    if let Err(error) = send_all(session, &owner_records).await {
         warn!(%addr, %error, "Client session stopped");
         return false;
     }
