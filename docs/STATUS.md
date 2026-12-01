@@ -6,18 +6,18 @@ This page records where the Rewrite stands, what is left, and what is next. Rule
 next steps, and the Divergence and Defect registers here, and writes its story in the ledger. What
 this page said section by section until ledger 678 is in `docs/STATUS_HISTORY.md`.
 
-Last reviewed: 2026-11-15, the direction review (ledger 679); numbers updated at ledger 754.
+Last reviewed: 2026-11-15, the direction review (ledger 679); numbers updated at ledger 755.
 
 ## Where the Rewrite stands
 
 Steps 1 to 4 are done (Packages A–D complete). Step 5 (Package E: the owner's play test with the
 Reference client) is ready to begin (`docs/PLAYTEST.md`).
 
-| measure | value at ledger 754 |
+| measure | value at ledger 755 |
 |---|---|
 | Parity inventory | 2,332 rows: 1,812 `ported`, 0 `partial`, 520 `unused`, 0 `missing`; **Package B complete — all 12 inventory files closed** |
-| Scenarios | 615 tests in `crates/prodomo/tests/parity.rs`, each against the real binary and a scratch store |
-| Tests | 5,822 pass in 46 targets; the scenarios run only with `DATABASE_URL` (ledger 754 has the receipt) |
+| Scenarios | 616 tests in `crates/prodomo/tests/parity.rs`, each against the real binary and a scratch store |
+| Tests | 5,825 pass in 46 targets; the scenarios run only with `DATABASE_URL` (ledger 755 has the receipt) |
 | Client Parity | 2,436 rows: 2,282 `ported`, 0 `partial`, 154 `unused`, 0 `missing`; 41 Godot test suites (`godot_client/tests/test_*.gd`); **Client Parity closed** |
 | Client records | client to game: 92 of 93 registered headers; game to client: 126 of 134 (`crates/protocol/src/*_inventory.rs`) |
 | Store | PostgreSQL 18, 48 migrations |

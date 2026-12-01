@@ -1476,13 +1476,19 @@ func _test_events_world_boss_fish_kingdom_war(iface: Object, ns: CPythonNetworkS
 	# 6e. Kingdom War Score: Host (Shinsoo) & Peer (Jinno) warp to map 103 (CH99) and score a cross-empire kill -> GC_EVENT_KW_SCORE(157)
 	# Duel blade (99, 74 attack, granted in S1 where delivery is verified): the
 	# kill must be atomic, since a mob's last hit steals the kill and voids the
-	# fan. Wear it here (no worn check: the client's EQUIPMENT[4] still shows the
-	# old piece after a server-confirmed equip, a client equip-notify desync
-	# filed separately; the server, which deals the damage, holds 99).
+	# fan. Wear it here. The sword needs level 40 and a non-shaman job
+	# (ANTI_MUDANG, pinned by the Rust scenario); when the host qualifies, the
+	# wear cell must show 99 (ledger 755: the earlier stale EQUIPMENT[4] was a
+	# misread aura vnum, not a missed set).
 	var kw_sw := _find_inv_slot(99)
 	if kw_sw >= 0:
 		net.SendItemUsePacket(kw_sw)
 		await _pump(500)
+		var kw_worn: int = player.GetItemIndex(1, 184)
+		if player.GetLevel() >= 40 and player.GetJob() != 3:
+			_check(kw_worn == 99, "S6 KingdomWar (Host): duel blade worn (cell 184=%d)" % kw_worn)
+		else:
+			print("[NOTE] S6 duel blade: host job %d lv %d cannot wear 99; worn read skipped (want refusal, Rust-pinned)" % [player.GetJob(), player.GetLevel()])
 	# GM chat is lossy: retry the warp until GC_WARP lands (the client reuses its
 	# GameWindow across warps, so object identity never turns over).
 	var kw_warped := false
@@ -1572,8 +1578,10 @@ func _test_peer_kingdom_war(ns: CPythonNetworkStream, chrmgr: CPythonCharacterMa
 	await _pump(800)
 	_clear_seen_gc()
 	var chat_pre_duel := _chat_count()
-	# Self-HP arrives unset (0) post-warp and corrects on damage traffic: sample
-	# the max seen while witnessing (the real pre-duel pool, ~1100 at level 15).
+	# Self-HP persists across the warp (the player singleton is never cleared) and the
+	# reconnect burst carries the saved pool (pinned by Rust scenarios); sample the max
+	# seen while witnessing (the real pre-duel pool, ~1100 at level 15). Ledger 754's
+	# "HP 0 post-warp" was a barrier-timeout default from failing debug runs, not a reading.
 	var hp_max := [0]
 	# Re-stack onto Yankee's spot every round (the host mirrors on Alpha's).
 	var saw_kw_p := false

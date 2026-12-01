@@ -6,25 +6,23 @@ file is rewritten after every section and goes into the section's commit.
 
 ## Where it stands
 
-- The last section is **ledger 754**. Packages A–D are closed; Package E (the owner's play test)
+- The last section is **ledger 755**. Packages A–D are closed; Package E (the owner's play test)
   waits on the owner. **Package G** (the Godot client, ADR-0009, ADR-0010, ADR-0011) is **closed**:
-  Client Parity stands at 2,282 `ported`, 0 `partial`, 154 `unused`, 0 `missing`, of 2,436
-  (`net-recv.md` 135/33, `net-send.md` 141/6, `ui-modules.md` 379/50, `modules.md` 1,436/60,
-  `engine.md` 48/2, `uiscript.md` 143/3). The section proved the last mile live (new 1P/2P suites
-  `test_live_net_combat_social_guild.gd`, `test_live_net_phases_and_intro.gd`,
-  `test_live_net_prodomo_systems.gd` incl. the 21-run S6 two-client saga, v21 green both roles),
-  wire-audited every network row, fixed the CG 245 alias + shop `SET_ITEM`s + sash slot +
-  shop-search width skews, filed two deferred Rewrite bugs found live (post-warp HP transient,
-  client equip-window desync — NOT legacy Defects, no STATUS rows), and ran the full Godot, live
-  E2E, and Rust gates plus the macOS `.app` bundle. Next: fix the two deferred bugs (Rust
-  warp-HP scenario + snapshot fix; client equip notify), then **G7** (the owner's play test).
+  Client Parity stands at 2,282 `ported`, 0 `partial`, 154 `unused`, 0 `missing`, of 2,436.
+  The section closed ledger 754's two deferred live bugs as mis-inferences, without touching
+  product code: the post-warp HP 0 was a `_sync_barrier` timeout default from failing debug runs
+  (2 HP scenarios pin the server side), and the `EQUIPMENT[4]` stale read compared an aura vnum
+  against the weapon cell (1 wear-rule scenario pins item 99's notify/refusals; S6 suite comments
+  corrected plus a conditional worn check for the next manual S6 run). Full Godot, live E2E, and
+  Rust gates green. Next: **G7** (the owner's play test).
 - Godot client conventions: `godot_client/PORTING.md` (updated for ADR-0011 pure GDScript). Gates:
   `tools/godot_gates.sh` (all 41 suites + script compile check + 0 unexpected `SCRIPT ERROR`
   gate) and `tools/live_e2e_gate.sh` (live Rust `prodomo` + scratch Postgres 18 + 7 headless Godot
   suites / 8 live clients: `test_net_intro`, `test_intro`, `test_live_e2e`,
   `test_live_g45_gameplay`, `test_live_g6_world3d`, `test_live_g5_systems`, and 2-player
   `test_live_g5_2p_social_commerce`) on the host (Godot 4.7.2 at `/Applications/Godot.app`).
-- Parity: 1,812 `ported`, 520 `unused`, 0 open, of 2,332 server rows (615 scenarios). Client
+  `test_live_net_prodomo_systems.gd` (S6) is manual 2P-only, not in the gates.
+- Parity: 1,812 `ported`, 520 `unused`, 0 open, of 2,332 server rows (616 scenarios). Client
   Parity: 2,282 `ported`, 0 `partial`, 154 `unused`, 0 `missing`, of 2,436. **Package G closed.**
 - `AGENTS.md` ("WORKSPACE") has the map of everything outside the crates; "TEST HYGIENE" has the
   rules a test and a session follow so nothing is left behind; "SCENARIO TIMING" has the rules
@@ -59,7 +57,9 @@ file is rewritten after every section and goes into the section's commit.
 - On the macOS machine (since ledger 746), the Rust gates run in Podman
   (`rust:1.100.0-bookworm`, volumes `prodomo-cargo-registry`, `prodomo-target`,
   `prodomo-rustup`, network `prodomo-net`, output in `/var/tmp/gates` copied to `.tmp/`), and
-  `prodomo-pg18` answers on `prodomo-net`; the Godot gates run on the host.
+  `prodomo-pg18` answers on `prodomo-net`; the Godot gates run on the host. There is no local
+  Rust toolchain (`~/.cargo/bin` absent); `tools/gates.sh` needs one, so ledger 755 ran its gate
+  list manually (same commands, same order) across Podman and the host.
 - 16 cores, 30 GB. Rust 1.100.0 comes from rustup through `rust-toolchain.toml`: use
   `~/.cargo/bin/cargo` (put `~/.cargo/bin` first in `PATH`). `/usr/bin/cargo` is the
   distribution's 1.85.1 and must not build this tree; `tools/gates.sh` refuses it.
@@ -75,4 +75,4 @@ file is rewritten after every section and goes into the section's commit.
 
 ## Left running or uncommitted
 
-Nothing is left running (`prodomo-pg18` stays up for the next session; the w2c/iso live servers and the gates container are stopped and removed). Ledger 754 is committed and pushed.
+Nothing is left running (`prodomo-pg18` stays up for the next session). Ledger 755 is committed and pushed.

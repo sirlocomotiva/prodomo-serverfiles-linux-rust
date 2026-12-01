@@ -1160,6 +1160,12 @@ struct Keyed {
     /// The level of the character this connection enters, which the quest login event's
     /// conditions read. [`Keyed::loaded`] sets it from the loading burst's `POINT_LEVEL`.
     level: i64,
+    /// The hit points of the character this connection enters. [`Keyed::loaded`] sets it from
+    /// the loading burst's `POINT_HP`.
+    hp: i64,
+    /// The maximum hit points of the character this connection enters. [`Keyed::loaded`] sets
+    /// it from the loading burst's `POINT_MAX_HP`.
+    max_hp: i64,
     /// The VIDs whose revive-invisible timer this connection has seen the entry of and not yet
     /// the expiry of. [`Keyed::timer_record`] keeps it.
     timers: Vec<[u8; 4]>,
@@ -1189,6 +1195,8 @@ impl Keyed {
             channel_number: 1,
             walking: true,
             level: 0,
+            hp: 0,
+            max_hp: 0,
             timers: Vec::new(),
             monsters: Vec::new(),
             pushed: Vec::new(),
@@ -1937,6 +1945,9 @@ const POINT_STAMINA: usize = 9;
 
 /// `POINT_LEVEL`, the points record's slot of the level.
 const POINT_LEVEL: usize = 1;
+
+/// `POINT_HP` (`common::point_slot::POINT_HP`), the points record's slot of the hit points.
+const POINT_HP: usize = 5;
 
 /// The length of each record the game sends to a client: the loading and enter-game bursts
 /// and the in-game ones. A variable record reports `usize::MAX`, and the caller sizes it from
@@ -3783,6 +3794,8 @@ impl Keyed {
     fn loaded(&mut self, points: &[u8]) {
         self.walking = point_slot(points, POINT_STAMINA) <= 0;
         self.level = point_slot(points, POINT_LEVEL);
+        self.hp = point_slot(points, POINT_HP);
+        self.max_hp = point_slot(points, usize::from(POINT_MAX_HP));
     }
 
     /// Read the view insert of the character `vid`, which walks when `walking`: its walk mode
@@ -39906,6 +39919,166 @@ fn a_channel_change_counts_down_and_warps_the_character_to_the_other_channel() {
     alice.send_record(&slash(b"/move_channel 2"));
     let answer = an_info_line(b"You are already on channel 2");
     while read_chat_line(&mut alice) != answer {}
+}
+
+/// A cross-channel warp keeps the character's live hit points: the reselect's loading burst
+/// carries the `POINT_HP` the character left with, not 0. Ledger 754 found the Godot client
+/// reading HP 0 after the CH1->CH99 reconnect warp while the server held 760.
+#[test]
+fn a_channel_change_keeps_the_characters_live_hit_points() {
+    let Some(database) = ScratchDatabase::create() else {
+        return;
+    };
+    let server = Server::start_with(binary(), database.url(), &two_channels());
+    create_account(&server, "alice");
+    add_characters(&database);
+    // The fixture row stores HP 0, so the first enter reads the cap and the row is filled
+    // to it: a full pool is stable, since nothing here damages the character and regeneration
+    // cannot raise it.
+    let (first, _alpha) = enter_world(&server, b"alice", 0);
+    let full = first.max_hp;
+    assert!(full > 0, "the fixture has a live maximum, not {full}");
+    drop(first);
+    sql(
+        &database,
+        &format!("UPDATE player SET hp = {full} WHERE name = 'Alpha'"),
+    );
+    let (mut alice, alpha) = enter_world(&server, b"alice", 0);
+    assert_eq!(alice.hp, full, "the second enter is full");
+
+    alice.send_record(&slash(b"/move_channel 2"));
+    for left in [3, 2, 1] {
+        let line = format!("CHANGE_CHANNEL_IN_{left}");
+        assert_eq!(read_chat_line(&mut alice), an_info_line(line.as_bytes()));
+    }
+    let mut removed = vec![GC_CHARACTER_DEL];
+    removed.extend_from_slice(&alpha.id.to_le_bytes());
+    assert_eq!(
+        alice.read_game(),
+        removed,
+        "the character leaves its sectree"
+    );
+    let _warp = alice.read_game();
+    drop(alice);
+    let (reselected, _moved, _quickslots, _items) =
+        load_with_quickslots_on(&server, 2, b"alice", 0, ENGLISH);
+    assert_eq!(
+        reselected.hp, full,
+        "the reselect's points carry the live hit points, not 0"
+    );
+}
+
+/// A `/level` down, a `/level` up, and a GM cross-map warp keep the character's live hit
+/// points: each reselect's loading burst carries a full pool, never 0. This is ledger 754's
+/// live shape staged: the S6 peer ran `/level 15`, warped from map 1 to map 103's
+/// (30000, 50000), and the Godot client read HP 0. Each stage relogs, so a 0 names its step.
+#[test]
+fn a_level_down_a_level_up_and_a_gm_warp_keep_live_hit_points() {
+    let Some(database) = ScratchDatabase::create() else {
+        return;
+    };
+    let channels = vec![
+        ChannelSpec {
+            number: 1,
+            listeners: 1,
+            maps: vec![1],
+        },
+        ChannelSpec {
+            number: 99,
+            listeners: 1,
+            maps: vec![103],
+        },
+    ];
+    let server = Server::start_with(binary(), database.url(), &channels);
+    create_account(&server, "alice");
+    add_characters(&database);
+    sql(
+        &database,
+        "INSERT INTO gm_grant (account_id, name, authority) SELECT id, 'Alpha', 'HIGH_WIZARD' \
+         FROM account WHERE login = 'alice'",
+    );
+    // The fixture row stores HP 0, which is the sternest start: the first refill must fill
+    // from nothing.
+    let (mut alice, _alpha) = enter_world(&server, b"alice", 0);
+    alice.send_record(&client_chat(CHAT_TALKING, b"/level 1"));
+    read_level_change(&mut alice);
+    drop(alice);
+    let (mut one, _listed, _quickslots, _items) =
+        load_with_quickslots_on(&server, 1, b"alice", 0, ENGLISH);
+    assert_eq!(one.level, 1, "the delevel landed");
+    assert!(one.max_hp > 0, "level 1 has a live maximum");
+    assert_eq!(one.hp, one.max_hp, "the delevel refilled from 0");
+
+    let _entered = enter_game_shown(&mut one);
+    one.send_record(&client_chat(CHAT_TALKING, b"/level 15"));
+    read_level_change(&mut one);
+    drop(one);
+    let (mut fifteen, listed, _quickslots, _items) =
+        load_with_quickslots_on(&server, 1, b"alice", 0, ENGLISH);
+    assert_eq!(fifteen.level, 15, "the uplevel landed");
+    assert_eq!(fifteen.hp, fifteen.max_hp, "the uplevel refilled");
+
+    let _entered = enter_game_shown(&mut fifteen);
+    // No `read_login_event`: the quest event is level-dependent (level 1 and 15 send a
+    // script button where 154 sends the batched update) and its records die with the
+    // descriptor; the warp reader skips them on its way to the confirmation.
+    let port = server.channel(99).port();
+    warp_and_read_landing_skipping(
+        &mut fifteen,
+        listed.id,
+        b"/warp 300 500",
+        b"You warp to ( 30000, 50000 )",
+        (30000, 50000),
+        port,
+    );
+    drop(fifteen);
+    let saved = query_hp(&database, "Alpha");
+    assert!(saved > 0, "the warp saved a live pool, not {saved}");
+    let (reselected, _moved, _quickslots, _items) =
+        load_with_quickslots_on(&server, 99, b"alice", 0, ENGLISH);
+    assert_eq!(
+        reselected.hp, saved,
+        "the reselect's points carry the saved hit points, not 0"
+    );
+}
+
+/// Read until the `/level` answer's own level change: a `GC_POINT_CHANGE` of type 1. Strays
+/// (a regeneration tick, the revive-invisible expiry, the unread quest login event) land
+/// first, and the reset's own wire runs to dozens of records, so the loop skips what is not
+/// the level and stops at it; the caller drops with the rest unread. Panics past 200 records,
+/// which no event plus reset sends.
+fn read_level_change(keyed: &mut Keyed) {
+    for _ in 0..200 {
+        let record = keyed.read_game();
+        if record[0] == GC_POINT_CHANGE && record.len() > 8 && record[8] == 1 {
+            return;
+        }
+    }
+}
+
+/// [`warp_and_read_landing`] for a caller with an unread quest login event behind it: the
+/// confirmation is read past the event's records, then the removal and the warp land
+/// immediately behind it. Panics past 200 records, which no event sends.
+fn warp_and_read_landing_skipping(
+    caller: &mut Keyed,
+    id: u32,
+    line: &[u8],
+    heard: &[u8],
+    at: (i32, i32),
+    port: u16,
+) {
+    caller.send_record(&client_chat(CHAT_TALKING, line));
+    let want = an_info_line(heard);
+    for _ in 0..200 {
+        if caller.read_game() == want {
+            let mut removed = vec![GC_CHARACTER_DEL];
+            removed.extend_from_slice(&id.to_le_bytes());
+            assert_eq!(caller.read_game(), removed, "EncodeRemovePacket(this)");
+            assert_eq!(caller.read_game(), a_warp_record(at, port));
+            return;
+        }
+    }
+    panic!("no warp confirmation in 200 records");
 }
 
 /// `WarpSet`'s sort lock (`G/char.cpp:6738-6743`, `__SORT_INVENTORY_ITEMS__`): for 15 seconds
