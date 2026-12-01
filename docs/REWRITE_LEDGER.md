@@ -59725,3 +59725,78 @@ Rust gates (`tools/gates.sh` inside `rust:1.100.0-bookworm`, `cargo 1.100.0` / `
 
 Parity: unchanged at 2,332 server rows (1,812 `ported`, 520 `unused`); 615 scenarios. Client
 Parity: 2,436 rows, 2,282 `ported`, 0 `partial`, 154 `unused`, 0 `missing`.
+
+## 755. The two deferred live bugs closed as mis-inferences: HP and equip-notify exonerated, rules pinned, suite corrected (2026-12-01)
+
+Investigated ledger 754's two deferred live bugs with Rust scenarios against the real binary
+and closed both without touching product code: neither was a Rewrite bug. This section is
+test-only (3 scenarios, 2 helpers, `Keyed` burst-HP fields, S6 suite comments plus one
+conditional check).
+
+- **Post-warp HP transient: ghost.** The live "HP 0 after the CH1->CH99 reconnect warp" was a
+  `_sync_barrier` timeout default from failing debug runs, never a client reading: HP persists
+  in the player singleton across the warp, the reconnect burst carries the saved pool, and a
+  genuine 0-sample is impossible. `a_channel_change_keeps_the_characters_live_hit_points`
+  (`/move_channel`, reselect burst `POINT_HP` equals the full pool left with, not 0) and
+  `a_level_down_a_level_up_and_a_gm_warp_keep_live_hit_points` (`/level` 1 then 15, GM warp
+  CH1->CH99, live HP throughout) pin the server side. The S6 comment claiming a snapshot bug
+  is corrected.
+- **Equip-window desync: misread.** The live `EQUIPMENT[4]=49001 vs server 99` compared an aura
+  costume vnum (49001, `COSTUME_AURA`) against the duel sword's weapon cell: different slots,
+  and the host's eligibility was never verified (99 needs level 40 and a non-shaman job).
+  `a_shaman_and_a_low_level_cannot_wear_the_duel_sword_but_a_level_41_can` pins the exact
+  item's rules: shaman hears `[LS;1004]`, level 1 hears `[LS;1013]`, both stay; level 41 wears
+  with `Set(0, 0)` + `Set(184, 99)`, and the row lands at window 2, wear index 4. The server
+  notifies; the client's `SetItemData` applies unconditionally. The S6 comment is corrected and
+  the wear is now verified when the host qualifies (`player.GetItemIndex(1, 184) == 99` at
+  level >= 40 and job != 3, else a NOTE + skip), so the next live S6 run proves the notify.
+- **Scenario-writing lessons, from this section's own failures:** fixture Beta stands on no map
+  (move her to map 1 before entering: `(10000, 1210000)` is outside every atlas region, and the
+  select dies at the map test with `phase transition refused: client lifecycle is closed`);
+  level 41 sits inside a dungeon window (the strict enter reads only the `-` board line, so the
+  third stage uses `enter_world_reading` and the `ITEM_SET` drain skips the unread event);
+  same-account sequential different-slot enters need the save barrier (`wait_for`, then
+  `wait_for_next`) between drops; worn rows store the wear index, not the flat cell.
+- **First-run failures (recorded per `AGENTS.md`):** the wear scenario failed 6 times before
+  going green, each a scenario defect, none a product fault: missing `}` (compile error), Beta
+  selected on no map (map-test close, twice: before and after adding the save barrier, which
+  was not the cause), level-41 board line vs the strict enter, and worn-row `pos = 184` vs the
+  stored wear index 4. No "passes alone" claims; every failure is itemized above.
+
+Gate receipts (no local toolchain on this machine: Rust gates in `rust:1.100.0-bookworm` via
+Podman with the workspace mounted at `/src`, Godot and live E2E on the host):
+
+Godot gates (`tools/godot_gates.sh`, host Godot 4.7.2):
+
+- `EXIT=0` (140s wall); 43 `rc=0` (155s of suites); every suite `RESULT: 0 failed`
+  (`metin2_port`: 51 passed, 0 failed); `module_calls`: 607 files, 3,653 ported, 0 not yet
+  ported (0 functions); `godot-left: 0`.
+
+Host Live E2E gate (`tools/live_e2e_gate.sh`, real Rust `prodomo` + `prodomo-pg18` + Godot 4.7.2):
+
+- `live-net_intro`: rc=0 (36s), `script_errors=0`, `RESULT: 0 failed`;
+- `live-intro`: rc=0 (28s), `script_errors=0`, `RESULT: 0 failed`;
+- `live-e2e_full`: rc=0 (22s), `script_errors=0`, `RESULT: 0 failed`;
+- `live-g45_gameplay`: rc=0 (82s), `script_errors=0`, `RESULT: 0 failed`;
+- `live-g6_world3d`: rc=0 (30s), `script_errors=0`, `RESULT: 0 failed`;
+- `live-g5_systems`: rc=0 (93s), `script_errors=0`, `RESULT: 0 failed`;
+- `live-g5_2p_host`: rc=0 (77s), `script_errors=0`, `RESULT: 0 failed`;
+- `live-g5_2p_peer`: rc=0 (77s), `script_errors=0`, `RESULT: 0 failed`;
+- `left_scratch_dbs=0`, `failed=0`.
+- (The S6 `test_live_net_prodomo_systems.gd` suite this section edits is manual 2P-only, not in
+  this gate; its new conditional worn check runs on the next manual S6 run.)
+
+Rust gates (container `cargo 1.100.0` / `rustc 1.100.0`, `DATABASE_URL` as below):
+
+- `fmt --check`: rc=0; `build`: rc=0; `clippy -D warnings`: rc=0; `doctest`: rc=0;
+  `doc -D warnings`: rc=0;
+- `test-nodb` (without `DATABASE_URL`): rc=0 (63s), `passed=5825 failed=0 targets=46`;
+- `test-db` (with `DATABASE_URL=postgres://prodomo:prodomo-test@prodomo-pg18:5432/prodomo`):
+  rc=0 (681s), `passed=5825 failed=0 targets=46`, all 3 new scenarios `ok` in the full run;
+- `temp-files: 0` (container `/tmp`, fresh per run), `servers: 0`, `cores: 0` (workspace root),
+  `allows: 132` (unchanged), `scratch-dbs: 0` (host `psql`), `result: ok`.
+
+Parity: unchanged at 2,332 server rows (1,812 `ported`, 520 `unused`); 616 scenarios (754's 615
+was a loose `#[test]` grep over 613 real ones plus a doc comment and a string literal naming
+the attribute; this section adds 3 real ones). Client Parity: unchanged at 2,436 rows, 2,282
+`ported`, 0 `partial`, 154 `unused`, 0 `missing`.

@@ -55658,6 +55658,95 @@ fn a_use_below_its_level_or_champion_limit_is_refused_and_a_box_alone_does_nothi
     );
 }
 
+/// The sword 99's use-to-wear (`G/char_item.cpp:3040-3053`, `CanUsedBy` `:7168-7400`): the
+/// owner's proto carries `ANTI_MUDANG | ANTI_WOLFMAN` and a level-40 limit. Alpha, a shaman,
+/// uses it and hears `[LS;1004]`; Beta, a level-1 assassin, uses it and hears `[LS;1013]`;
+/// both stay silent afterwards and keep the sword. At level 41 Beta's use wears it: the cell
+/// clears and wear cell 184 sets, the notify the live S6 duel's worn read relies on (ledger
+/// 755: the client's stale `EQUIPMENT[4]` was a misread aura, not a missed set).
+#[test]
+fn a_shaman_and_a_low_level_cannot_wear_the_duel_sword_but_a_level_41_can() {
+    let Some(database) = ScratchDatabase::create() else {
+        return;
+    };
+    let mut server = Server::start_configured(
+        binary(),
+        database.url(),
+        &default_channels(),
+        "test_server = false",
+    );
+    create_account(&server, "alice");
+    add_characters(&database);
+    for (id, name) in [(30, "Alpha"), (31, "Beta")] {
+        sql(
+            &database,
+            &format!(
+                "INSERT INTO item (id, owner_id, window_type, pos, count, vnum) SELECT {id}, id, \
+                 1, 0, 1, 99 FROM player WHERE name = '{name}'"
+            ),
+        );
+    }
+    // Beta's fixture position is on no map; every Beta test moves her to map 1 first.
+    sql(
+        &database,
+        "UPDATE player SET x = 471800, y = 951600 WHERE name = 'Beta'",
+    );
+    // Alpha (shaman): the job refuses with `[LS;1004]`.
+    let (mut alpha, _listed) = enter_world(&server, b"alice", 0);
+    // Past the 1.5 s the entry counts as a fight (`IsRecentlyFought`).
+    std::thread::sleep(Duration::from_millis(1600));
+    alpha.send_record(&client_item_use(0));
+    let refused = alpha.read_game();
+    assert_eq!(refused[0], GC_CHAT, "a refusal line: {refused:02x?}");
+    assert_eq!(
+        (refused[3], refused[10..].to_vec()),
+        info(b"[LS;1004]"),
+        "the shaman cannot wear the sword"
+    );
+    alpha.quiet("the sword stays");
+    drop(alpha);
+    server.wait_for("Character disconnected; wrote the row");
+    // Beta (level-1 assassin): the level refuses with `[LS;1013]`.
+    let (mut beta, _listed) = enter_world(&server, b"alice", 1);
+    std::thread::sleep(Duration::from_millis(1600));
+    beta.send_record(&client_item_use(0));
+    let refused = beta.read_game();
+    assert_eq!(refused[0], GC_CHAT, "a refusal line: {refused:02x?}");
+    assert_eq!(
+        (refused[3], refused[10..].to_vec()),
+        info(b"[LS;1013]"),
+        "level 1 cannot wear the level-40 sword"
+    );
+    beta.quiet("the sword stays");
+    drop(beta);
+    server.wait_for_next("Character disconnected; wrote the row");
+    // Beta at 41: the use wears it, and the wear cell sets. Level 41 sits inside a dungeon
+    // window, so its board line is not the `-` the strict enter reads: the lenient enter
+    // leaves the login event unread, and the drain below skips past it to the wear's sets.
+    sql(
+        &database,
+        "UPDATE player SET level = 41 WHERE name = 'Beta'",
+    );
+    let (mut beta, _listed) = enter_world_reading(&server, b"alice", 1);
+    std::thread::sleep(Duration::from_millis(1600));
+    beta.send_record(&client_item_use(0));
+    let deadline = std::time::Instant::now() + Duration::from_millis(1_000);
+    let mut worn = Vec::new();
+    while let Some(record) = beta.read_fight_until(deadline) {
+        if record[0] == ITEM_SET {
+            let set = protocol::gc_item_window::GcItemSet::decode(&record).expect("a set");
+            worn.push((set.cell.cell, set.vnum));
+        }
+    }
+    assert_eq!(worn, [(0, 0), (184, 99)], "the wear notifies");
+    drop(beta);
+    wait_for(
+        &database,
+        "(SELECT window_type = 1 AND pos = 0 FROM item WHERE id = 30) AND (SELECT window_type \
+         = 2 AND pos = 4 FROM item WHERE id = 31)",
+    );
+}
+
 /// The craft, mining and horse books (`G/char_item.cpp:4647-4762`), read by Alpha, a level-154
 /// shaman. The craft books 50902, 50903 and 50904 train `SKILL_CREATE` (123), which the owner's
 /// `skill_proto` has no row for (it has 124's): `LearnSkillByBook` returns false before a line
